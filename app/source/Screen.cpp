@@ -93,7 +93,7 @@ void Stack::resized() { int y = 0; for (auto& p : parts) { int h = p.h(getWidth(
 // ---------------------------------------------------------------- the list to choose from
 Picker::Picker(const String& t, std::vector<Option> o, int now, std::function<void(int)> pick, std::function<void()> close) : title_(t), all_(std::move(o)), now_(now), pick_(std::move(pick)), close_(std::move(close)) {
     setWantsKeyboardFocus(true); addAndMakeVisible(view_); view_.setViewedComponent(&list_, false); view_.setScrollBarsShown(true, false); view_.getVerticalScrollBar().getProperties().set("screen", true); addAndMakeVisible(cancel_); cancel_.onClick = [this] { close_(); };
-    if (all_.size() > 40) { addAndMakeVisible(search_); search_.setJustification(J::centredLeft); search_.setTextToShowWhenEmpty("Search", look::ink::dim); search_.onTextChange = [this] { filter(); }; search_.onReturnKey = [this] { for (auto& r : rows_) if (r.option >= 0) { choose(r.option); return; } }; search_.onEscapeKey = [this] { close_(); }; }
+    if (all_.size() > 40) { addAndMakeVisible(search_); search_.setJustification(J::centredLeft); search_.setTextToShowWhenEmpty("Search", look::ink::dim); search_.onTextChange = [this] { filter(); }; search_.onReturnKey = [this] { filter(); /* the message about the last letters can still be on its way */ for (auto& r : rows_) if (r.option >= 0) { choose(r.option); return; } }; search_.onEscapeKey = [this] { close_(); }; }
     filter();
 }
 void Picker::ready() { if (search_.isVisible()) search_.grabKeyboardFocus(); else grabKeyboardFocus(); for (auto& r : rows_) if (r.option >= 0 && all_[size_t(r.option)].value == now_) view_.setViewPosition(0, jmax(0, r.area.getY() - view_.getHeight() / 3)); }
