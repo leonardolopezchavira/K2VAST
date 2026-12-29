@@ -2,7 +2,7 @@
 
 You need a Mac with Apple Silicon, macOS 11 or later, and the ROM files of your own K2000. K2VAST contains no ROMs.
 
-1. Download `K2VAST-macos` from the newest successful run of the [macOS workflow](https://github.com/leonardolopezchavira/K2VAST/actions/workflows/macos.yml), and unzip it. You must be signed in to GitHub.
+1. Download the newest `K2VAST-…-macos.zip` from [Releases](https://github.com/leonardolopezchavira/K2VAST/releases), and unzip it. To try a build that is newer than the last release, open the newest successful run of the [macOS workflow](https://github.com/leonardolopezchavira/K2VAST/actions/workflows/macos.yml) and download `K2VAST-macos`. For that you must be signed in to GitHub.
 2. Copy the parts that you want:
    - `K2VAST.app` to Applications: this is the standalone synth.
    - `K2VAST.vst3` to `~/Library/Audio/Plug-Ins/VST3`.

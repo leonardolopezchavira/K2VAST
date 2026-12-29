@@ -31,7 +31,7 @@ for bundle in "$out/K2VAST.app" "$out/K2VAST.vst3" "$out/K2VAST.component"; do
     codesign --force --sign - "$bundle"
     codesign --verify --strict "$bundle"
 done
-cp README.md LICENSE docs/install.md "$out/"
+cp README.md LICENSE CHANGELOG.md docs/install.md app/resources/OFL-RobotoCondensed.txt "$out/"
 # Without macOS's own file metadata: some unzip programs leave it inside the bundles, and their signatures are no longer valid.
 ditto -c -k --norsrc --noextattr --keepParent "$out" "$out.zip"
 echo "dist: $PWD/$out.zip"

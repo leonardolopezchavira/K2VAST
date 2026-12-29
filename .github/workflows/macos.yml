@@ -6,6 +6,11 @@ on:
     paths-ignore: ['docs/**', '*.md']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'After the tests, make a draft release of this version. Nobody else sees it until it is published.'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -35,3 +40,23 @@ jobs:
           ditto build-app/app/K2VAST_artefacts/Release/AU/K2VAST.component ~/Library/Audio/Plug-Ins/Components/K2VAST.component
           killall -9 AudioComponentRegistrar || true
           auval -v aumu K2vs K2va
+  # The tag v<version> is made when a person publishes the draft, on the commit that was built here.
+  release:
+    if: inputs.release && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: K2VAST-macos
+          path: dist
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -nE 's/^project\(K2VAST VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          tools/release-notes.sh "$version" > notes.md
+          gh release create "v$version" "dist/K2VAST-$version-macos.zip" --draft --target "$GITHUB_SHA" --title "K2VAST $version" --notes-file notes.md
