@@ -47,8 +47,9 @@ private:
     std::atomic<int> loads_{ 0 }, latency_{ 0 }; std::atomic<float> volume_{ .8f }, boost_{ 1.f };
     std::thread thread_;
 };
-/** the programs, setups and keymaps of the ROMs in a folder. cache: as for the Host. For another thread, because it takes 10 to 20 seconds */
-Objects romSounds(const fs::path& folder, const fs::path& cache);
+/** Reads the presets of each setup ROM in a folder. bank gets a name and the objects: first the ones of the setup ROM that plays,
+    and its keymaps, then the other versions, with the effects and keymaps that only they have. For another thread: about 10 seconds for each version */
+void romBanks(const fs::path& folder, const fs::path& cache, const std::function<void(const std::string& name, const Objects&)>& bank);
 /** the ROM files in a folder and one level below */
 RomSet findRoms(const fs::path& folder);
 }

@@ -47,11 +47,15 @@ struct RomSet {
     std::vector<std::string> missing() const;
     /** names the setup ROM in use; each has its own factory memory */
     std::string version() const;
+    /** the versions of the setup ROM that are there, the best one first. Each has its own programs and setups */
+    std::vector<std::string> versions() const;
+    /** takes this one of versions() */
+    void use(const std::string& version);
     struct Impl; std::unique_ptr<Impl> impl;
 };
 /** the memory of a K2000 after a hard reset. It takes some seconds, so keep the result. */
 Bytes factoryMemory(const RomSet&);
-/** the programs, setups and keymaps in the ROMs, with their own numbers. It takes some seconds, so keep the result. */
+/** the programs, setups, keymaps, effects and samples (without sound) in the ROMs, with their own numbers. It takes some seconds, so keep the result. */
 Objects builtInObjects(const RomSet&, const Bytes& factoryMemory);
 /** the original K2000 system. Throws Error if it does not start. */
 std::unique_ptr<SoundEngine> makeK2000Engine(const RomSet&, const Bytes& factoryMemory);

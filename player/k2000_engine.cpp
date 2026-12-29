@@ -18,7 +18,7 @@
 
 namespace kv::player {
 // ---------------------------------------------------------------- ROM files
-struct RomSet::Impl { std::map<std::string, Bytes> found; };
+struct RomSet::Impl { std::map<std::string, Bytes> found; std::string wanted; };
 RomSet::RomSet() : impl(std::make_unique<Impl>()) {}
 RomSet::~RomSet() = default;
 RomSet::RomSet(RomSet&&) noexcept = default;
@@ -26,20 +26,25 @@ RomSet& RomSet::operator=(RomSet&&) noexcept = default;
 namespace {
 struct SetupRom { const char *version, *hi, *lo; };
 const SetupRom kSetups[] = { { "3.87C-6.0", "su6_hi", "su6_lo" }, { "3.87C-VX", "suvx_hi", "suvx_lo" }, { "3.87C-1.2TS", "su_hi", "su_lo" }, { "3.87C-1.0", "su1_hi", "su1_lo" } };
+const SetupRom kFirst{ "1.0C", "eng_hi", "eng_lo" }; // the first system had its programs in its own ROMs. Only to read them; it does not play here.
 const char* const kParts[][2] = { { "eng387_hi", "Operating system 3.87, high" }, { "eng387_lo", "Operating system 3.87, low" }, { "pcm1h", "Sound ROM 1, high" }, { "pcm1l", "Sound ROM 1, low" }, { "pcm2h", "Sound ROM 2, high" }, { "pcm2l", "Sound ROM 2, low" },
     { "pcm3h", "Sound ROM 3, high" }, { "pcm3l", "Sound ROM 3, low" }, { "pcm4h", "Sound ROM 4, high" }, { "pcm4l", "Sound ROM 4, low" }, { "fx", "Effects processor" }, { "lcd_font", "Character set of the display" } };
 const char* const kExtra[2][4] = { { "rm1_1", "rm1_2", "rm1_3", "rm1_4" }, { "rm2_1", "rm2_2", "rm2_3", "rm2_4" } }; // Orchestral, Contemporary
 
-const SetupRom& setupOf(const std::map<std::string, Bytes>& f) {
+const SetupRom& setupOf(const RomSet::Impl& set) {
+    auto& f = set.found;
     auto all = [&](auto& l) { return std::all_of(std::begin(l), std::end(l), [&](const char* n) { return f.count(n); }); };
     auto is = [&](const SetupRom& s) { return f.count(s.hi) && f.count(s.lo); };
+    for (auto& s : kSetups) if (s.version == set.wanted && is(s)) return s;
+    if (set.wanted == kFirst.version && is(kFirst)) return kFirst;
     if ((all(kExtra[0]) || all(kExtra[1])) && is(kSetups[1])) return kSetups[1]; // it has the objects of the optional ROMs
     for (auto& s : kSetups) if (is(s)) return s;
     return kSetups[0];
 }
 k2::Roms romsOf(const RomSet& set) {
-    k2::Roms r; auto& f = set.impl->found; std::string version = setupOf(f).version;
+    k2::Roms r; auto& f = set.impl->found; std::string version = setupOf(*set.impl).version;
     for (auto& [name, data] : f) if (auto* slot = k2::app::romSlot(r, name, version)) *slot = data;
+    if (version == kFirst.version) k2::app::emptySockets(r);
     return r;
 }
 }
@@ -50,10 +55,16 @@ bool RomSet::add(Bytes d) {
 }
 std::vector<std::string> RomSet::missing() const {
     std::vector<std::string> o; for (auto& p : kParts) if (!impl->found.count(p[0])) o.push_back(p[1]);
-    auto& s = setupOf(impl->found); if (!impl->found.count(s.hi)) o.push_back("Setup ROM, high"); if (!impl->found.count(s.lo)) o.push_back("Setup ROM, low");
+    auto& s = setupOf(*impl); if (!impl->found.count(s.hi)) o.push_back("Setup ROM, high"); if (!impl->found.count(s.lo)) o.push_back("Setup ROM, low");
     return o;
 }
-std::string RomSet::version() const { return setupOf(impl->found).version; }
+std::string RomSet::version() const { return setupOf(*impl).version; }
+std::vector<std::string> RomSet::versions() const {
+    std::vector<std::string> v{ version() }; for (auto& s : kSetups) if (s.version != v[0] && impl->found.count(s.hi) && impl->found.count(s.lo)) v.push_back(s.version);
+    if (v[0] != kFirst.version && impl->found.count(kFirst.hi) && impl->found.count(kFirst.lo)) v.push_back(kFirst.version);
+    return v;
+}
+void RomSet::use(const std::string& v) { impl->wanted = v; }
 Bytes factoryMemory(const RomSet& set) { std::string err; auto r = k2::app::Engine::factoryRam(romsOf(set), err); if (r.empty()) throw Error("The K2000 system did not start: " + err); return r; }
 
 // ---------------------------------------------------------------- the engine
@@ -231,8 +242,8 @@ private:
 }
 Objects builtInObjects(const RomSet& roms, const Bytes& factory) {
     // engines side by side, on up to half of the processor cores
-    Objects all; std::mutex lock; std::string wrong; std::atomic<int> next{ 0 }; const int types[] = { Program_, Setup_, Keymap_ }; auto work = [&] {
-        try { K2000Engine e(roms, factory); for (int n; (n = next++) < 3 * 999;) if (auto o = e.read(makeHash(n / 3 + 1, types[n % 3]))) { std::lock_guard<std::mutex> l(lock); all[o->hash] = o; } }
+    Objects all; std::mutex lock; std::string wrong; std::atomic<int> next{ 0 }; std::vector<int> ids; for (int i = 1; i < 1000; ++i) for (int t : { Program_, Setup_, Keymap_, Sample_ }) ids.push_back(makeHash(i, t)); for (int i = 1; i < 1000; ++i) if (auto h = hashFor(i, Effect_)) ids.push_back(*h); auto work = [&] {
+        try { K2000Engine e(roms, factory); for (int n; (n = next++) < int(ids.size());) if (auto o = e.read(ids[size_t(n)])) { std::lock_guard<std::mutex> l(lock); all[o->hash] = o; } }
         catch (const std::exception& x) { std::lock_guard<std::mutex> l(lock); wrong = x.what(); } };
     std::vector<std::thread> more; for (unsigned i = 0; i + 1 < std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u); ++i) more.emplace_back(work); work(); for (auto& t : more) t.join(); if (!wrong.empty()) throw Error(wrong); return all;
 }

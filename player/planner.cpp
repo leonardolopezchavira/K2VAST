@@ -19,14 +19,14 @@ uint64_t mix(uint64_t h, uint64_t v) { uint8_t b[8]; memcpy(b, &v, 8); return mi
 uint64_t mix(uint64_t h, const Bytes& b) { return mix(h, b.data(), b.size()); }
 uint64_t mix(uint64_t h, const std::string& s) { return mix(h, reinterpret_cast<const uint8_t*>(s.data()), s.size()); }
 
-/** built-in objects are below 200, and the optional ROMs have 700 to 999 */
+/** built-in objects are below 200. The setup ROM of the K2VX has 600 to 799, and the optional ROMs have 800 to 999. So K2VAST uses 200 to 599 */
 bool canBeBuiltIn(int hash) {
-    int id = hashID(hash); if (hashType(hash) == Effect_) return !prog::romEffectName(hash & 255).empty();
-    return id < 200 || id >= 700;
+    int id = hashID(hash); if (hashType(hash) == Effect_ && !prog::romEffectName(hash & 255).empty()) return true;
+    return hashType(hash) == Effect_ ? id >= 600 : id < 200 || id >= 600;
 }
 int firstFree(int type, const std::map<int, bool>& taken) {
-    if (type == Effect_) { for (int b = 48; b < 118; ++b) if (!taken.count(prog::effectHash(b))) return prog::effectHash(b); return 0; }
-    for (int id = 200; id < 700; ++id) if (id != Slot && !taken.count(makeHash(id, type))) return makeHash(id, type);
+    if (type == Effect_) { for (int b = 48; b < 88; ++b) if (!taken.count(prog::effectHash(b))) return prog::effectHash(b); return 0; }
+    for (int id = 200; id < 600; ++id) if (id != Slot && !taken.count(makeHash(id, type))) return makeHash(id, type);
     return 0;
 }
 /** a copy with the numbers that the objects have in the engine */

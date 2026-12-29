@@ -34,12 +34,14 @@ void Cells::useObject(int type, int v, const std::function<void(int)>& then) con
     } catch (const std::exception& e) { DBG(e.what()); ignoreUnused(e); }
 }
 String Cells::effectName(int b) const {
-    int id = prog::effectID(b); auto n = prog::romEffectName(b); if (auto o = p.session().get()->at(prog::effectHash(b))) n = o->name; else if (auto e = p.library().entry({ p.session().ref().bank, prog::effectHash(b) })) n = e->name;
+    int id = prog::effectID(b); auto n = prog::romEffectName(b); if (auto o = p.session().get()->at(prog::effectHash(b))) n = o->name; else if (auto e = p.library().entry({ p.session().ref().bank, prog::effectHash(b) })) n = e->name; else if (auto e2 = p.library().entry({ library::RomKeymaps, prog::effectHash(b) }); e2 && n.empty()) n = e2->name;
     return String(id) + " " + (n.empty() ? String("not found") : u8(n));
 }
 std::vector<Option> Cells::effects() const {
     std::vector<Option> o; std::set<int> own; for (auto& e : p.session().choices(Effect_)) { own.insert(e.hash & 255); o.push_back({ e.hash & 255, String(e.id()) + " " + u8(e.name), "This bank", false }); }
-    for (auto& [b, n] : prog::romEffects()) if (!own.count(b)) o.push_back({ b, String(prog::effectID(b)) + " " + u8(n), "Built in", false }); return o;
+    for (auto& [b, n] : prog::romEffects()) if (!own.count(b)) o.push_back({ b, String(prog::effectID(b)) + " " + u8(n), "Built in", false });
+    if (auto b = p.library().bank(library::RomKeymaps)) for (auto& e : b->entries) if (e.type() == Effect_ && e.id() >= 600 && !own.count(e.hash & 255)) o.push_back({ e.hash & 255, String(e.id()) + " " + u8(e.name), "Built in", false });
+    return o;
 }
 Cell Cells::program(int layer, const prog::Field& f, const String& label) const {
     Cell c; c.id = String(layer) + "/" + String(f.tag) + "/" + String(f.byte) + "/" + u8(f.id); c.label = label.isEmpty() ? u8(f.label) : label; c.brief = brief(c.label); c.hint = u8(f.hint); auto& s = p.session();

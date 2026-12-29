@@ -63,7 +63,7 @@ std::vector<Entry> scan(const Objects& all, int32_t soundStart, uint64_t size) {
     std::function<const Sum&(int)> sum = [&](int h) -> const Sum& {
         auto i = known.find(h); if (i != known.end()) return i->second;
         Sum s; auto o = all.find(h);
-        if (o == all.end()) { int id = hashID(h); if (hashType(h) == Effect_) s.missing = prog::romEffectName(h & 255).empty(); else { s.missing = id >= 200 && id < 700; s.optional = id >= 700; } }
+        if (o == all.end()) { int id = hashID(h); if (hashType(h) == Effect_) { if (prog::romEffectName(h & 255).empty()) (id >= 600 ? s.optional : s.missing) = true; } else { s.missing = id >= 200 && id < 600; s.optional = id >= 600; } }
         else {
             known[h] = s; // a loop cannot happen in a correct file, but it must not stop the program
             if (auto p = as<Program>(o->second)) s.other = p->mode() > 2;

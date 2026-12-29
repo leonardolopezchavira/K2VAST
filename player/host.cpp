@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include "library/library.h"
+#include "planner.h"
 
 namespace kv::player {
 RomSet findRoms(const fs::path& folder) {
@@ -36,7 +37,20 @@ std::unique_ptr<SoundEngine> makeOriginal(const fs::path& folder, const fs::path
     says("Starting the K2000 system"); return makeK2000Engine(roms, memory);
 }
 }
-Objects romSounds(const fs::path& folder, const fs::path& cache) { auto roms = romsIn(folder); return builtInObjects(roms, memoryOf(roms, cache, [](const std::string&) {})); }
+void romBanks(const fs::path& folder, const fs::path& cache, const std::function<void(const std::string&, const Objects&)>& bank) {
+    auto roms = romsIn(folder); Objects first; bool playing = true; const std::map<std::string, std::string> names{ { "3.87C-VX", "K2VX 5.00" }, { "3.87C-6.0", "Setup 6.0" }, { "3.87C-1.2TS", "Setup 1.2" }, { "3.87C-1.0", "Setup 1.0 Orchestral" }, { "1.0C", "First K2000 1.0C" } };
+    for (auto& v : roms.versions()) { // a copy, because use() changes the order
+        roms.use(v); auto all = builtInObjects(roms, memoryOf(roms, cache, [](const std::string&) {})); Objects out; std::function<void(const Object&)> own = [&](const Object& o) {
+            for (int h : uses(o)) { auto i = all.find(h); if (i == all.end() || hashType(h) == Program_) continue;
+                auto was = first.find(h); auto same = [&] { return was != first.end() && was->second->body() == i->second->body(); };
+                size_t n = out.size(); own(*i->second); // a keymap that uses a sample of its own is one of its own, too
+                bool deeper = out.size() != n; if (hashType(h) == Keymap_) for (int d : uses(*i->second)) deeper = deeper || out.count(d); if (!same() || deeper) out[h] = i->second; } };
+        if (first.empty()) first = all;
+        for (auto& [h, o] : all) if (hashType(h) == Program_ || hashType(h) == Setup_) { out[h] = o; own(*o); }
+        auto n = names.find(v); bank(n == names.end() ? v : n->second, out);
+        if (playing) { playing = false; Objects k; for (auto& x : all) if (hashType(x.first) == Keymap_ || hashType(x.first) == Effect_) k.insert(x); bank("K2000 Keymaps", k); }
+    }
+}
 Host::Host(fs::path cache, Maker maker) : cache_(std::move(cache)), maker_(maker ? std::move(maker) : makeOriginal) { status_.text = "Choose the folder with your K2000 ROM files."; thread_ = std::thread([this] { run(); }); }
 Host::~Host() { { std::lock_guard<std::mutex> l(lock_); stop_ = true; } work_.notify_all(); thread_.join(); }
 void Host::setRoms(const fs::path& f) { { std::lock_guard<std::mutex> l(lock_); newRoms_ = f; status_.state = State::Starting; ++status_.number; } work_.notify_all(); }
