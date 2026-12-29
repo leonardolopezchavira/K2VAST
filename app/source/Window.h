@@ -41,4 +41,4 @@ private:
     std::unique_ptr<Dialog> dialog_; std::unique_ptr<Sheet> sheet_; std::unique_ptr<juce::FileChooser> chooser_;
 };
 std::unique_ptr<Sheet> tuningSheet(K2VastProcessor&, ui::Screen&, std::function<void()> close); std::unique_ptr<Sheet> settingsSheet(K2VastProcessor&, std::function<void()> close, std::function<void(const juce::String&)> action); std::unique_ptr<Sheet> copySheet(K2VastProcessor&, std::function<void()> close, std::function<void(const juce::String&)> say); std::unique_ptr<Sheet> originalSheet(K2VastProcessor&, std::function<void()> close);
-std::unique_ptr<Sheet> masterSheet(K2VastProcessor&, ui::Screen&, std::function<void()> close);
+std::unique_ptr<Sheet> masterSheet(K2VastProcessor&, ui::Screen&, std::function<void()> close, std::function<void(const juce::String&)> action);

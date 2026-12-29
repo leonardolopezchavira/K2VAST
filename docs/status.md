@@ -13,6 +13,8 @@ Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keym
 - **Effects:** all 27 types with their values. A built-in effect is edited as a copy.
 - **Quick Access banks:** ten programs or setups each.
 - **Tuning and Response:** tune, transpose, intonation, velocity map and pressure map.
+- **Master and MIDI:** mono or stereo outputs, what goes to the effect, the MIDI channel, All Notes Off, bend smoothing, volume, pan, output pair and gain with their locks, and what the controllers do in programs. The settings of a K2000 for its disk, its MIDI output and 16 separate channels are left out, because K2VAST has none of these.
+- **Program changes:** they choose a sound by its number from the open bank, with the hundreds of a K2000 (Extended, Kurzweil or 0-127). If the open sound has changes that are not saved, a program change does nothing.
 - **The original display:** "Original K2000 System" in the menu shows the pages of the original system, for what has no page of its own yet.
 
 ## Measured
@@ -42,7 +44,6 @@ Both synths played the same notes with 1,495 programs and 753 setups of five ROM
 
 ## Not done yet
 
-- A page for the Master and MIDI settings, apart from tuning, transposition and the response tables.
 - An Apple developer signature.
 - A Windows version.
 - Stage 2, the new engine.

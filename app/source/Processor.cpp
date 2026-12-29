@@ -64,9 +64,9 @@ K2VastProcessor::K2VastProcessor(player::Host::Maker maker) : AudioProcessor(bus
     volume_ = params_.getParameter("volume"); boost_ = params_.getParameter("boost");
     for (size_t i = 0; i < Controls; ++i) { controls_[i] = params_.getParameter(kIds[i]); shown_[i] = last_[i] = controls_[i]->getValue(); }
     in_.ensureSize(1 << 16);
-    session_.changed = [this](bool sound) { if (sound) { auto [root, bank] = session_.playing(); if (root) host_.play(root, bank); } updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); notify(1); };
+    session_.changed = [this](bool sound) { if (int h = session_.get()->root; h != shownRoot_) { shownRoot_ = h; if (h) hundred_ = kv::hashID(h) / 100; } if (sound) { auto [root, bank] = session_.playing(); if (root) host_.play(root, bank); } updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); notify(1); };
     shared_->addChangeListener(this);
-    { auto t = settings().getValue("response"); host_.setResponse(player::Response::from(t.toStdString())); params_.state.setProperty("response", t, nullptr); }
+    { auto t = settings().getValue("response"); answer(player::Response::from(t.toStdString())); params_.state.setProperty("response", t, nullptr); }
     auto p = settings().getValue("romFolder"); auto f = juce::File::isAbsolutePath(p) ? juce::File(p) : knownRomFolder(); if (f != juce::File()) host_.setRoms(pathOf(f));
 #if !K2VAST_TESTS
     if (isStandalone()) juce::MessageManager::callAsync([] { // every MIDI keyboard plays, without a visit to the settings
@@ -79,7 +79,18 @@ void K2VastProcessor::showAudioSettings() {
     if (auto* h = juce::StandalonePluginHolder::getInstance()) h->showAudioSettingsDialog();
 #endif
 }
-void K2VastProcessor::setResponse(const player::Response& r) { auto t = juce::String(r.valid().text()); host_.setResponse(r); params_.state.setProperty("response", t, nullptr); settings().setValue("response", t); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); }
+void K2VastProcessor::answer(const player::Response& r) {
+    auto m = r.valid().master; if (m.system() != host_.response().master.system()) newLevels_ = true;
+    rules_[Channel] = m.channel; rules_[IgnoreNotesOff] = m.ignoreNotesOff; rules_[Change] = m.change; rules_[BankSelect] = m.bankSelect; rules_[ProgramLock] = m.programLock; host_.setResponse(r);
+}
+void K2VastProcessor::choose(int id) {
+    auto root = session_.root(); if (!root || !shared_->ready()) return;
+    if (root->type() == QABank_) { session_.setEntry(id % 10); return; }
+    int type = root->type() == Setup_ ? Setup_ : Program_; library::Ref to{ session_.ref().bank, makeHash(id, type) }; if (id < 1 || id > 999 || to == session_.ref() || !library().entry(to)) return;
+    if (session_.modified()) { notify(8); return; }
+    try { session_.open(to); } catch (const std::exception&) {}
+}
+void K2VastProcessor::setResponse(const player::Response& r) { auto t = juce::String(r.valid().text()); answer(r); params_.state.setProperty("response", t, nullptr); settings().setValue("response", t); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); }
 void K2VastProcessor::setRomFolder(const juce::File& f) { settings().setValue("romFolder", f.getFullPathName()); host_.setRoms(pathOf(f)); }
 juce::File K2VastProcessor::libraryFolder() const { return shared_->ready() ? juce::File(juce::String::fromUTF8(shared_->library.folder().u8string().c_str())) : juce::File(); }
 void K2VastProcessor::setLibraryFolder(const juce::File& f) { settings().setValue("libraryFolder", f.getFullPathName()); session_.close(); shared_->open(f); notify(2); }
@@ -94,6 +105,7 @@ void K2VastProcessor::handleAsyncUpdate() { takePending(); int w = what_.exchang
 #endif
     if (w && windowUpdate) windowUpdate(w); }
 void K2VastProcessor::Watch::timerCallback() {
+    if (int id = p.wanted_.exchange(-1); id >= 0) p.choose(id);
     if (int n = p.host_.status().number; n != p.engineNumber_) { p.engineNumber_ = n; if (int f = p.host_.latency(); f != p.getLatencySamples()) p.setLatencySamples(f); p.notify(4); }
 }
 
@@ -104,9 +116,15 @@ bool K2VastProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
     return true;
 }
 void K2VastProcessor::send(const uint8_t* d, int n) {
-    // The open sound plays from every MIDI channel. Program changes would select a sound that is not in the engine.
-    int type = d[0] & 0xf0; if (d[0] >= 0xf0 || type == 0xc0 || n > 3) return;
-    if (type == 0xb0 && (d[1] == 0 || d[1] == 32)) return;
+    // Program changes choose a sound of the open bank, with the numbers of a K2000: hundreds, and 0 to 99 in them. The engine does not hear of them.
+    int type = d[0] & 0xf0; if (d[0] >= 0xf0 || n < 2 || n > 3) return;
+    if (type == 0xc0) {
+        int x = d[1] & 127; if (rules_[ProgramLock]) return;
+        if (rules_[Change] == 2) wanted_ = x; else if (x < 100) wanted_ = hundred_ * 100 + x; else if (x < 110) hundred_ = x - 100;
+        return;
+    }
+    if (type == 0xb0 && (d[1] == 0 || d[1] == 32)) { int only = rules_[BankSelect]; if (n > 2 && d[2] < 10 && !rules_[ProgramLock] && rules_[Change] == 0 && (!only || only == (d[1] ? 2 : 1))) hundred_ = d[2]; return; }
+    if (type == 0xb0 && d[1] >= 123 && rules_[IgnoreNotesOff]) return;
     uint8_t m[3] = { uint8_t(type), n > 1 ? d[1] : uint8_t(0), n > 2 ? d[2] : uint8_t(0) };
     auto show = [&](Control c, float v) { shown_[size_t(c)] = v; };
     if (type == 0xb0 && m[1] < 120) { cc_[m[1]] = m[2]; ccSet_[m[1]] = true; if (m[1] == 1) show(ModWheel, m[2] / 127.f); if (m[1] == 6) show(Controller, m[2] / 127.f); if (m[1] == 64) show(Sustain, m[2] >= 64 ? 1.f : 0.f); if (m[1] == 121) return; }
@@ -116,10 +134,11 @@ void K2VastProcessor::send(const uint8_t* d, int n) {
 }
 void K2VastProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi) {
     juce::ScopedNoDenormals none; int frames = audio.getNumSamples();
-    in_.clear(); in_.addEvents(midi, 0, -1, 0); keys_.processNextMidiBuffer(in_, 0, frames, true); midi.clear();
+    in_.clear(); if (int only = rules_[Channel]) { for (const auto e : midi) if (e.numBytes > 0 && (e.data[0] >= 0xf0 || (e.data[0] & 15) == only - 1)) in_.addEvent(e.data, e.numBytes, e.samplePosition); } else in_.addEvents(midi, 0, -1, 0); keys_.processNextMidiBuffer(in_, 0, frames, true); midi.clear();
     static constexpr float boosts[] = { 1, 2, 4, 8 }; host_.setVolume(volume_->getValue(), boosts[juce::jlimit(0, 3, juce::roundToInt(boost_->getValue() * 3))]);
+    if (newLevels_.exchange(false)) ccSet_[7] = ccSet_[10] = false; // the new volume and pan stay until the next controller
     if (int n = host_.loads(); n != loads_) { // the engine has forgotten the wheels
-        loads_ = n; uint8_t b[] = { 0xe0, uint8_t(bend_ & 127), uint8_t(bend_ >> 7) }, p[] = { 0xd0, uint8_t(pressure_) }; host_.midi(b, 3); host_.midi(p, 2);
+        loads_ = n; uint8_t b[] = { 0xe0, uint8_t(bend_ & 127), uint8_t(bend_ >> 7) }, p[] = { 0xd0, uint8_t(pressure_) }; host_.midi(b, 3); if (pressure_) host_.midi(p, 2);
         for (int i = 0; i < 120; ++i) if (ccSet_[size_t(i)]) { uint8_t c[] = { 0xb0, uint8_t(i), cc_[size_t(i)] }; host_.midi(c, 3); }
     }
     for (size_t i = 0; i < Controls; ++i) if (float v = controls_[i]->getValue(); v != last_[i]) {
@@ -160,7 +179,7 @@ bool K2VastProcessor::parse(const void* data, int size, juce::String& parameters
 }
 void K2VastProcessor::setStateInformation(const void* data, int size) {
     Saved s; juce::String p; try { if (!parse(data, size, p, s)) return; } catch (const std::exception&) { return; }
-    if (auto x = juce::parseXML(p)) { params_.replaceState(juce::ValueTree::fromXml(*x)); host_.setResponse(player::Response::from(params_.state.getProperty("response").toString().toStdString())); }
+    if (auto x = juce::parseXML(p)) { params_.replaceState(juce::ValueTree::fromXml(*x)); answer(player::Response::from(params_.state.getProperty("response").toString().toStdString())); }
     auto r = s.objects.find(s.root); if (r == s.objects.end()) return;
     host_.play(r->second, s.objects); { std::lock_guard<std::mutex> l(stateLock_); pending_ = std::move(s); } triggerAsyncUpdate();
 }

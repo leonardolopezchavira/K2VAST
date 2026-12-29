@@ -157,7 +157,7 @@ static constexpr double kFull = kVoices * 8 / 6;  // the unit's converters reach
 
 void Fx::sample(const double pairA[2], double out[2]) {
     passing_ = false;
-    heard_[now_ % heard_.size()] = (pairA[0] + pairA[1]) / kFull;
+    heard_[now_ % heard_.size()] = (pairA[0] + (leftOnly ? 0 : pairA[1])) / kFull;
     dry_[now_ % dry_.size()] = {pairA[0], pairA[1]};
     while (unit_ * 36 / 25 + FxFilters::kInAhead <= now_) tick();
     const uint64_t at = (now_ - kDelay) * 25, first = at / 36 + FxFilters::kOutAhead - (FxFilters::kTaps - 1);
@@ -171,7 +171,7 @@ void Fx::sample(const double pairA[2], double out[2]) {
     // back by kFull * 6/8 (volts), then 20k into the effect's amplifier and 15k behind it: 8/6 * 15/20 = 1
     const double d = dryLevel_.next(), e = effectLevel_.next();
     out[0] = d * dry[0] + e * left * kVoices;
-    out[1] = d * dry[1] + e * right * kVoices;
+    out[1] = (leftOnly ? 1 : d) * dry[1] + e * right * kVoices;
     ++now_;
 }
 

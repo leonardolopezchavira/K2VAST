@@ -136,7 +136,10 @@ void Engine::render(float* const out[10], int frames) {
         for (int i = 0; i < n; ++i, ++done) {
             if (ramp_) gain_ = --ramp_ ? gain_ + step_ : target_;
             const double* p = pairs[i];
-            double mix[2] = {(p[0] + p[2] + p[4] + p[6]) * gain_, (p[1] + p[3] + p[5] + p[7]) * gain_};
+            double mix[2] = {p[4] + p[6], p[5] + p[7]};
+            for (int k = 0; k < 2; ++k)
+                for (int side = 0; side < 2; ++side) mix[side] += mono_[k] ? (p[2 * k] + p[2 * k + 1]) / 2 : p[2 * k + side];
+            for (double& x : mix) x *= gain_;
             if (hold_) {  // down at once, back up within a second
                 limit_ += (1 - limit_) * 5 / rate_;
                 const double peak = std::max(std::abs(mix[0]), std::abs(mix[1]));

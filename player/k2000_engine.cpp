@@ -107,8 +107,8 @@ public:
     }
 
     void setResponse(const Response& x) override {
-        std::lock_guard<std::mutex> one(loading_); want_ = x.valid(); if (have_ == want_) return;
-        stopSound(); std::lock_guard<std::mutex> l(use_); machine().quiet = true; try { respond(); } catch (...) { machine().quiet = false; quiet_ = false; throw; } machine().quiet = false; quiet_ = false;
+        std::lock_guard<std::mutex> one(loading_); want_ = x.valid(); if (have_ && have_->sameSystem(want_)) { std::lock_guard<std::mutex> l(use_); controls_ = want_.master.controls; have_ = want_; return; }
+        stopSound(); std::lock_guard<std::mutex> l(use_); controls_ = want_.master.controls; machine().quiet = true; try { respond(); } catch (...) { machine().quiet = false; quiet_ = false; throw; } machine().quiet = false; quiet_ = false;
     }
 
     /** a program, setup or keymap in the memory; nullptr if there is none */
@@ -159,7 +159,12 @@ private:
     void play(const uint8_t* d, int n) {
         int type = d[0] & 0xf0; bool on = type == 0x90 && n > 2 && d[2] > 0;
         if (type == 0x90 || type == 0x80) held_[d[1] & 127] = on ? d[2] : 0;
-        if (!inSetup_ || d[0] >= 0xf0) { engine_->midi(d, n); return; }
+        if (!inSetup_ || d[0] >= 0xf0) {
+            // a setup has its own controllers. For programs the K2000 has them in MIDI mode, for its keyboard
+            for (size_t i = 0; i < controls_.size(); ++i) if (int from = Master::Sent[i], to = controls_[i]; to != from && (from ? type == 0xb0 && d[1] == from : type == 0xd0)) {
+                uint8_t v = from ? d[2] : d[1], c = uint8_t(d[0] & 15), x[3] = { uint8_t((to ? 0xb0 : 0xd0) | c), to ? uint8_t(to) : v, v }; if (to < 128) engine_->midi(x, to ? 3 : 2); return; }
+            engine_->midi(d, n); return;
+        }
         auto& s = machine().scanner;
         if (type == 0x90 || type == 0x80) s.key(d[1], on ? d[2] : 0);
         else if (type == 0xe0) s.control(k2::Control::PitchWheel, d[2] << 7 | d[1]);
@@ -210,6 +215,10 @@ private:
         m[5] = m[7] = m[9] = Table; m[10] = uint8_t(w.key); m[12] = uint8_t(w.transpose); m[13] = uint8_t(w.tune); // 33 and 35: for the keys of setups
         if (m[33] != KeyTable) { keyVelocity_ = table(VelocityMap, m[33], 0, 8); keyPressure_ = table(PressureMap, m[35], 0, 8); } // a fresh memory has those of the K2000
         put(VelocityMap, KeyTable, "K2VAST Keys", through(w.velocity, keyVelocity_)); put(PressureMap, KeyTable, "K2VAST Keys", through(w.pressure, keyPressure_)); m[33] = m[35] = KeyTable;
+        auto& a = w.master; auto bit = [](uint8_t& b, int mask, int on) { b = uint8_t(on ? b | mask : b & ~mask); };
+        bit(m[25], 4, a.monoA); bit(m[25], 8, a.monoB); bit(m[25], 16, a.effectLeft); bit(m[15], 16, !a.bendSmooth);
+        for (size_t c = 0; c < 16; ++c) { uint8_t* q = &m[91 + 16 * c]; q[3] = uint8_t(a.volume | a.volumeLock << 7); q[4] = uint8_t(a.pan | a.panLock << 7); q[10] = uint8_t(a.gain << 3 | a.pair); } // the channels
+        engine_->setMono(a.monoA, a.monoB); machine().fx.leftOnly = a.effectLeft; // the emulated machine does not read these two from the system
         put(MasterTable, MasterID, "Master", m); run(50); have_ = w;
     }
     void press(std::initializer_list<k2::Button> l) { for (auto b : l) for (bool down : { true, false }) { machine().scanner.button(uint8_t(b), down); run(50); } }
@@ -262,7 +271,7 @@ private:
     std::mutex loading_, use_, picture_; // use_: the machine. The audio thread never waits for it.
     double rate_ = 48000; std::atomic<float> volume_{ .8f }, boost_{ 1.f };
     std::atomic<bool> quiet_{ false }, faded_{ false }; std::atomic<uint32_t> lastRender_{ 0 }; uint32_t renders_ = 0; float gain_ = 1; int fade_ = 192;
-    Response want_; std::optional<Response> have_; Bytes keyVelocity_, keyPressure_; // what the K2000 system has now, and its own curves for the keyboard
+    std::array<int, 6> controls_ = Master::Sent; Response want_; std::optional<Response> have_; Bytes keyVelocity_, keyPressure_; // what the K2000 system has now, and its own curves for the keyboard
     bool inSetup_ = false; std::array<uint8_t, 128> held_{};
     struct Short { uint8_t data[3]; int size; }; std::array<Short, 512> wait_; int waiting_ = 0; // audio thread
 };

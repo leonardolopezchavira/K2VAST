@@ -16,7 +16,7 @@ Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keym
 | --- | --- |
 | Standalone app, VST3 and Audio Unit | Built for Macs with Apple Silicon ([installation](install.md)) |
 | One-screen interface with the library at the top | Built |
-| Editors | Built, except a page for the remaining Master and MIDI settings |
+| Editors | Built |
 | Programs, setups, keymaps and effects of the ROMs | Added to the library automatically from the user's own ROM files |
 | Samples of the ROMs | Play inside programs, but the app does not add them to the library |
 | Direct comparison of the sound with Reborn | Done: the sound matches ([results](status.md)) |
@@ -86,7 +86,7 @@ KurzFiler already covers the largest editors. Every editor in this list is an or
 | Quick Access banks | No | Built |
 | Intonation tables, velocity maps and pressure maps | No | Built |
 | Song: events, tracks, steps and arrangement | No | Left out |
-| Master and MIDI settings | No | Tune and transpose built; the rest only on the original display, where changes are lost at the next engine start |
+| Master and MIDI settings | No | Built, except those for the disk, the MIDI output and separate channels |
 
 Each editor has undo, and you hear each change while you play.
 

@@ -48,6 +48,7 @@ public:
     bool midi(const uint8_t* data, int size) { return machine_->midi(data, size); }  // enters before the next frame rendered
     void render(float* const out[10], int frames);  // Mix, A, B, C, D; a null pointer is left out
     // Of Mix: the slider, 0 to 1, and a factor. Above 1 the peaks are held below full scale.
+    void setMono(bool a, bool b) { mono_[0] = a, mono_[1] = b; }  // OutA->Mix and OutB->Mix, not while render() runs
     void setVolume(float position, float boost = 1);
     template <class F> void midiOut(F&& message) {  // after each render(): (frame in it, data, size)
         for (int i = 0; i < sentCount_; ++i)
@@ -88,6 +89,7 @@ private:
     std::array<Sent, 4096> sent_;
     int sentCount_ = 0;
     MidiSplit split_;
+    bool mono_[2] = {};
 };
 
 }  // namespace k2::app

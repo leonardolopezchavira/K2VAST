@@ -47,7 +47,7 @@ public:
     void panic() { panic_ = true; }
     /** the loudest sample of a side since the last call */
     float takePeak(int side) { return peak_[size_t(side)].exchange(0); }
-    /** the window hears of each change: 1 the open sound, 2 the library, 4 the engine */
+    /** the window hears of each change: 1 the open sound, 2 the library, 4 the engine, 8 a program change that had to wait for the user */
     std::function<void(int)> windowUpdate;
     bool isStandalone() const { return wrapperType == wrapperType_Standalone; }
     void showAudioSettings();
@@ -68,7 +68,7 @@ private:
     struct Saved { kv::Objects objects; int root = 0; kv::library::Ref ref; bool modified = false; };
     static bool parse(const void*, int, juce::String& parameters, Saved&);
     void handleAsyncUpdate() override; void changeListenerCallback(juce::ChangeBroadcaster*) override;
-    void notify(int what); void takePending();
+    void notify(int what); void takePending(); void answer(const kv::player::Response&); void choose(int id);
     void send(const uint8_t* d, int n);
     static BusesProperties buses();
     juce::SharedResourcePointer<SharedSettings> settings_; juce::SharedResourcePointer<SharedLibrary> shared_;
@@ -76,9 +76,10 @@ private:
     juce::AudioProcessorValueTreeState params_;
     juce::RangedAudioParameter *volume_, *boost_; std::array<juce::RangedAudioParameter*, Controls> controls_{};
     std::array<std::atomic<float>, Controls> shown_{}; std::array<float, Controls> last_{}; std::array<uint8_t, 128> cc_{}; std::array<bool, 128> ccSet_{}; // the last value of each controller, for after a load
+    enum { Channel, IgnoreNotesOff, Change, BankSelect, ProgramLock }; std::array<std::atomic<int>, 5> rules_{}; std::atomic<int> hundred_{ 0 }, wanted_{ -1 }; std::atomic<bool> newLevels_{ false }; int shownRoot_ = 0; // MIDI settings for the audio thread, and the sound that a program change asks for
     int bend_ = 8192, pressure_ = 0, loads_ = 0; std::atomic<bool> panic_{ false }; std::array<std::atomic<float>, 2> peak_{};
     juce::MidiKeyboardState keys_; juce::MidiBuffer in_;
     std::atomic<int> what_{ 0 }; int engineNumber_ = -1;
     std::mutex stateLock_; std::optional<Saved> pending_; std::shared_ptr<const kv::library::Snapshot> packedOf_; kv::Bytes packed_; // for the project of the DAW
-    struct Watch : juce::Timer { K2VastProcessor& p; explicit Watch(K2VastProcessor& x) : p(x) { startTimer(100); } void timerCallback() override; } watch_{ *this };
+    struct Watch : juce::Timer { K2VastProcessor& p; explicit Watch(K2VastProcessor& x) : p(x) { startTimer(30); } void timerCallback() override; } watch_{ *this };
 };

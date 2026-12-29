@@ -30,6 +30,7 @@ public:
     void hear(uint8_t byte);           // from the OS's serial line; lost in the second after power on, before the firmware listens
     void levels(int dry, int effect);  // the scanner's volumes, 0 to 127, half a dB a step
     void sample(const double pairA[2], double out[2]);  // one 48 kHz sample, 1.0 = one voice at full scale
+    bool leftOnly = false;  // Out A->FX: L Only. The right side goes around the unit. From the manual, not from a circuit.
     void pass();  // the time of a sample while nobody listens, for less work: the processor goes on, the sound is cut off
     const uint16_t* effect() const { return dsp_.bank(1); }  // the 240 words of the loaded effect
 
