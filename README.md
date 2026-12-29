@@ -14,7 +14,7 @@ K2VAST runs the original K2000 operating system, so it needs the ROM files of a 
 ## Credits and license
 
 - The engine is from [K2000 Reborn](https://github.com/leonardolopezchavira/kurzweil-k2000-reborn), Copyright (C) Anthony C. Bartman, AGPL v3.
-- The file format and the editors follow [KurzFiler](https://github.com/leonardolopezchavira/kurzfiler-arm-macos), GPL v3 or later, which is based on KurzFiler by Marc Halbrügge and Dirk Thoennissen.
+- The file format and the editors follow [KurzFiler](https://github.com/leonardolopezchavira/kurzfiler-arm-macos), GPL v3 or later, which is based on KurzFiler by Marc Halbrügge and Sven Thoennissen.
 - The window and the plug-in formats use [JUCE](https://juce.com), AGPL v3.
 
 K2VAST is licensed under the GNU Affero General Public License v3. See [LICENSE](LICENSE).

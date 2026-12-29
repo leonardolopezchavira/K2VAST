@@ -1,0 +1,7 @@
+add_executable(compare_tool compare/tool.cpp)
+target_link_libraries(compare_tool PRIVATE k2vast_core)
+set(KURZFILER_DIR "" CACHE PATH "A copy of the KurzFiler repository, to compare the results")
+find_program(NODE node)
+if(NODE AND KURZFILER_DIR)
+  add_test(NAME compare_with_kurzfiler COMMAND ${NODE} ${CMAKE_CURRENT_SOURCE_DIR}/compare/compare.js ${KURZFILER_DIR} $<TARGET_FILE:compare_tool> 1 60)
+endif()
