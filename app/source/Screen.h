@@ -1,5 +1,6 @@
 #pragma once
 // The screen in the middle of the window: pages for programs, keymaps, setups and samples.
+#include "core/sample_dsp.h"
 #include "Look.h"
 #include "Processor.h"
 #include "core/program.h"
@@ -19,6 +20,7 @@ struct Cells {
     std::vector<Option> effects() const; String effectName(int stored) const;
 private:
     mutable std::shared_ptr<std::vector<kv::library::Ref>> far_ = std::make_shared<std::vector<kv::library::Ref>>(); // options from other banks: 100000 and up
+public: kv::library::Ref far(int option) const { size_t i = size_t(option - 100000); return i < far_->size() ? (*far_)[i] : kv::library::Ref{}; }
 };
 String brief(const String& label);
 
@@ -59,7 +61,7 @@ private:
 class Page : public Component { public: explicit Page(Screen& s) : screen(s) {} virtual int heightFor(int width) = 0; /** parts one below the other */ void stack(std::unique_ptr<Component>, std::function<int(int)> height, int gap = 10); protected: Screen& screen; struct Part { std::unique_ptr<Component> c; std::function<int(int)> h; int gap; }; std::vector<Part> parts; };
 class Stack : public Page { public: using Page::Page; int heightFor(int w) override; void resized() override; };
 
-std::unique_ptr<Page> programPage(Screen&, const String& tab); std::unique_ptr<Page> keymapPage(Screen&); std::unique_ptr<Page> setupPage(Screen&); std::unique_ptr<Page> samplePage(Screen&); std::unique_ptr<Page> effectPage(Screen&); /** the buttons to edit the effect of a program or setup, or a copy of a built-in one */ std::vector<Buttons::Item> effectButtons(Screen&, int stored, std::function<void(int)> use); std::unique_ptr<Page> actionsPage(Screen&); std::unique_ptr<Page> notesPage(Screen&);
+std::unique_ptr<Page> programPage(Screen&, const String& tab); std::unique_ptr<Page> keymapPage(Screen&); std::unique_ptr<Page> setupPage(Screen&); std::unique_ptr<Page> samplePage(Screen&); std::unique_ptr<Page> effectPage(Screen&); std::unique_ptr<Page> processPage(Screen&); /** the buttons to edit the effect of a program or setup, or a copy of a built-in one */ std::vector<Buttons::Item> effectButtons(Screen&, int stored, std::function<void(int)> use); std::unique_ptr<Page> actionsPage(Screen&); std::unique_ptr<Page> notesPage(Screen&);
 /** the wiring of an algorithm, small, for the list */
 void drawAlgorithm(Graphics&, Rectangle<float>, int number, Colour);
 
@@ -74,6 +76,8 @@ public:
     K2VastProcessor& p; Cells cells; kv::library::Session& session() { return p.session(); } kv::ObjectPtr object() { return p.session().focus(); }
     // what the pages remember while they are made again
     String tab = "Overview", envelope = "AMPENV"; int layer = 0, block = -1, subPage = 0, zone = 0, velocity = 0, key = 48, sound = 0; int lastHash = 0;
+    /** the sample function: its range (frames), its values, and the second sound */
+    struct Process { int function = 0, from = 0, to = -1, hash = 0, sound = -1; std::map<int, std::map<std::string, int>> values; kv::library::Ref second; bool clip = false; std::shared_ptr<kv::sample::Second> source; std::string name; std::shared_ptr<const kv::Sample> copied; } process;
 private:
     String signature(); void buildTabs(); void layoutPage();
     struct Hold : Viewport { Hold() { setScrollBarsShown(true, false); getVerticalScrollBar().getProperties().set("screen", true); } } view_;

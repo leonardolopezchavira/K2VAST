@@ -133,13 +133,13 @@ String Screen::signature() {
         s << f(layer, prog::algorithmField()) << "/"; for (auto& b : prog::blocks(*q, layer)) s << b.code << ","; s << f(layer, prog::field("keymap", "stereo")) << f(prog::Global, prog::field("common", "globals")) << f(layer, prog::ampModeField());
     } else if (auto k = as<Keymap>(o); k && editable(o)) { s << "/" << velocity << "/" << key << "/" << String(kv::keymap::ranges(*k).size()); }
     else if (o->type() == Effect_ && editable(o)) s << "/" << kv::effect::type(*as<Plain>(o));
-    else if (as<Sample>(o)) s << "/" << sound;
+    else if (as<Sample>(o)) s << "/" << sound << "/" << process.function << "/" << u8(process.name) << int(process.copied != nullptr);
     else if (auto u = as<Setup>(o); u && editable(o)) { s << "/" << zone << "/" << int(u->data[2]); for (int z = 0; z < 3; ++z) s << int(kv::setup::isLocal(*u, z)) << "." << u->programID(z); }
     return s;
 }
 void Screen::openTab(const String& t) { closePicker(); tab = t; block = -1; subPage = 0; refresh(); }
 void Screen::buildTabs() {
-    StringArray names; auto o = object(); if (o) { if (as<Program>(o) && editable(o)) names = { "Overview", "Envelopes", "LFO+", "Keymap", "Layer", "Output", "Effect", "Common" }; else if (editable(o)) names = { as<Keymap>(o) ? "Key Ranges" : as<Setup>(o) ? "Zones" : o->type() == Effect_ ? "Parameters" : "Sample" }; else names = { "Overview" }; names.add("Actions"); names.add("Notes"); }
+    StringArray names; auto o = object(); if (o) { if (as<Program>(o) && editable(o)) names = { "Overview", "Envelopes", "LFO+", "Keymap", "Layer", "Output", "Effect", "Common" }; else if (editable(o)) { names = { as<Keymap>(o) ? "Key Ranges" : as<Setup>(o) ? "Zones" : o->type() == Effect_ ? "Parameters" : "Sample" }; if (as<Sample>(o)) names.add("Process"); } else names = { "Overview" }; names.add("Actions"); names.add("Notes"); }
     if (!names.contains(tab) && !names.isEmpty()) tab = names[0];
     bool same = names.size() == int(tabs_.size()); for (int i = 0; same && i < names.size(); ++i) same = tabs_[size_t(i)]->getButtonText() == names[i];
     if (!same) { tabs_.clear(); for (auto& n : names) { auto b = std::make_unique<ScreenButton>(n); b->onClick = [this, n] { openTab(n); }; addAndMakeVisible(*b); tabs_.push_back(std::move(b)); } resized(); }
@@ -153,7 +153,7 @@ void Screen::refresh(bool force) {
         if (!force && page_ && ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown() && !pending_) { pending_ = true; Timer::callAfterDelay(120, [safe = SafePointer<Screen>(this)] { if (safe) { safe->pending_ = false; safe->refresh(); } }); repaint(); return; } // a control in use must not go away
         if (pending_ && ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) return;
         int y = page_ && sig.upToFirstOccurrenceOf("/", false, false) == made_.upToFirstOccurrenceOf("/", false, false) ? view_.getViewPositionY() : 0; made_ = sig; if (range) range(0, 127);
-        std::unique_ptr<Page> n; if (o) { if (tab == "Actions") n = actionsPage(*this); else if (tab == "Notes") n = notesPage(*this); else if (editable(o)) n = q ? programPage(*this, tab) : as<Keymap>(o) ? keymapPage(*this) : as<Setup>(o) ? setupPage(*this) : o->type() == Effect_ ? effectPage(*this) : samplePage(*this); }
+        std::unique_ptr<Page> n; if (o) { if (tab == "Actions") n = actionsPage(*this); else if (tab == "Notes") n = notesPage(*this); else if (editable(o)) n = q ? programPage(*this, tab) : as<Keymap>(o) ? keymapPage(*this) : as<Setup>(o) ? setupPage(*this) : o->type() == Effect_ ? effectPage(*this) : tab == "Process" ? processPage(*this) : samplePage(*this); }
         later([old = std::shared_ptr<Page>(std::move(page_))] {}); page_ = std::move(n); view_.setViewedComponent(page_.get(), false); layoutPage(); view_.setViewPosition(0, y);
     }
     bool prog = q && editable(o); for (auto* b : { &prev_, &next_, &solo_, &mute_ }) b->setVisible(prog); compare_.setVisible(o != nullptr); compare_.setEnabled(session().compare() || session().modified()); back_.setVisible(session().get()->path.size() > 1);
