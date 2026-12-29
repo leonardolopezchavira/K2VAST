@@ -1,0 +1,28 @@
+# Never commit Kurzweil ROM data, manuals or recordings
+roms/
+ROMs/
+*.bin
+*.rom
+*.BIN
+*.ROM
+*.eprom
+*.pdf
+*.krz
+*.KRZ
+*.k25
+*.k26
+*.wav
+*.aif
+*.aiff
+*.nv
+# build output
+build*/
+dist/
+*.vst3/
+*.component/
+*.app/
+.DS_Store
+.idea/
+.vs/
+__pycache__/
+*.log
