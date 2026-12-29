@@ -34,7 +34,7 @@ void SharedLibrary::addRomSounds(const juce::File& roms, const juce::File& cache
     if (rom_.joinable()) rom_.join();
     adding_ = true; sendChangeMessage(); rom_ = std::thread([this, r = pathOf(roms), c = pathOf(cache)] {
         try {
-            player::romBanks(r, c, [&](const std::string& name, const kv::Objects& o) {
+            player::romBanks(r, [&](const std::string& name, const kv::Objects& o) {
                 if (library.bank(library::RomFolder + "/" + name + ".krz")) return; // from an older K2VAST
                 auto file = c / library::fs::u8path(name + ".krz"); library::writeFileBytes(file, kv::writeFile(o, false)); library.importFile(file, library::RomFolder);
                 std::error_code e; library::fs::remove(file, e); sendChangeMessage(); });

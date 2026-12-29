@@ -7,6 +7,7 @@
 #include <vector>
 #include "core/krz.h"
 #include "response.h"
+#include "roms.h"
 
 namespace kv::player {
 struct LoadResult { bool ok = true; std::vector<std::string> problems; double milliseconds = 0; bool restarted = false; int64_t sampleBytes = 0; };
@@ -41,21 +42,6 @@ public:
     virtual void setVolume(float position, float boost) = 0;
 };
 
-/** the files of the ROMs of a K2000, whatever their names are */
-struct RomSet {
-    RomSet(); ~RomSet(); RomSet(RomSet&&) noexcept; RomSet& operator=(RomSet&&) noexcept;
-    /** true if it is one of the ROMs */
-    bool add(std::vector<uint8_t> file);
-    /** what the user must still find; empty: all is there */
-    std::vector<std::string> missing() const;
-    /** names the setup ROM in use; each has its own factory memory */
-    std::string version() const;
-    /** the versions of the setup ROM that are there, the best one first. Each has its own programs and setups */
-    std::vector<std::string> versions() const;
-    /** takes this one of versions() */
-    void use(const std::string& version);
-    struct Impl; std::unique_ptr<Impl> impl;
-};
 /** the memory of a K2000 after a hard reset. It takes some seconds, so keep the result. */
 Bytes factoryMemory(const RomSet&);
 /** the programs, setups, keymaps, effects and samples (without sound) in the ROMs, with their own numbers. It takes some seconds, so keep the result. */

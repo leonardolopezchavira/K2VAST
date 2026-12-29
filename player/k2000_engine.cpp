@@ -10,6 +10,7 @@
 #include <thread>
 #include "app/engine.h"
 #include "app/rom_id.h"
+#include "chip_log.h"
 #include "core/keymap_edit.h"
 #include "core/sysex.h"
 #include "k2/buttons.h"
@@ -17,54 +18,14 @@
 #include "sound_engine.h"
 
 namespace kv::player {
-// ---------------------------------------------------------------- ROM files
-struct RomSet::Impl { std::map<std::string, Bytes> found; std::string wanted; };
-RomSet::RomSet() : impl(std::make_unique<Impl>()) {}
-RomSet::~RomSet() = default;
-RomSet::RomSet(RomSet&&) noexcept = default;
-RomSet& RomSet::operator=(RomSet&&) noexcept = default;
 namespace {
-struct SetupRom { const char *version, *hi, *lo; };
-const SetupRom kSetups[] = { { "3.87C-6.0", "su6_hi", "su6_lo" }, { "3.87C-VX", "suvx_hi", "suvx_lo" }, { "3.87C-1.2TS", "su_hi", "su_lo" }, { "3.87C-1.0", "su1_hi", "su1_lo" } };
-const SetupRom kFirst{ "1.0C", "eng_hi", "eng_lo" }; // the first system had its programs in its own ROMs. Only to read them; it does not play here.
-const char* const kParts[][2] = { { "eng387_hi", "Operating system 3.87, high" }, { "eng387_lo", "Operating system 3.87, low" }, { "pcm1h", "Sound ROM 1, high" }, { "pcm1l", "Sound ROM 1, low" }, { "pcm2h", "Sound ROM 2, high" }, { "pcm2l", "Sound ROM 2, low" },
-    { "pcm3h", "Sound ROM 3, high" }, { "pcm3l", "Sound ROM 3, low" }, { "pcm4h", "Sound ROM 4, high" }, { "pcm4l", "Sound ROM 4, low" }, { "fx", "Effects processor" }, { "lcd_font", "Character set of the display" } };
-const char* const kExtra[2][4] = { { "rm1_1", "rm1_2", "rm1_3", "rm1_4" }, { "rm2_1", "rm2_2", "rm2_3", "rm2_4" } }; // Orchestral, Contemporary
-
-const SetupRom& setupOf(const RomSet::Impl& set) {
-    auto& f = set.found;
-    auto all = [&](auto& l) { return std::all_of(std::begin(l), std::end(l), [&](const char* n) { return f.count(n); }); };
-    auto is = [&](const SetupRom& s) { return f.count(s.hi) && f.count(s.lo); };
-    for (auto& s : kSetups) if (s.version == set.wanted && is(s)) return s;
-    if (set.wanted == kFirst.version && is(kFirst)) return kFirst;
-    if ((all(kExtra[0]) || all(kExtra[1])) && is(kSetups[1])) return kSetups[1]; // it has the objects of the optional ROMs
-    for (auto& s : kSetups) if (is(s)) return s;
-    return kSetups[0];
-}
 k2::Roms romsOf(const RomSet& set) {
-    k2::Roms r; auto& f = set.impl->found; std::string version = setupOf(*set.impl).version;
-    for (auto& [name, data] : f) if (auto* slot = k2::app::romSlot(r, name, version)) *slot = data;
-    if (version == kFirst.version) k2::app::emptySockets(r);
+    k2::Roms r; std::string version = set.version();
+    for (auto& [name, data] : set.files()) if (auto* slot = k2::app::romSlot(r, name, version)) *slot = data;
+    if (version == "1.0C") k2::app::emptySockets(r);
     return r;
 }
 }
-bool RomSet::add(Bytes d) {
-    if (d.size() < 1024 || d.size() > 0x200000 || (d.size() & (d.size() - 1))) return false;
-    const char* name = k2::app::romName(d); while (!name && k2::app::halveDump(d)) name = k2::app::romName(d);
-    return name && (impl->found.emplace(name, std::move(d)), true);
-}
-std::vector<std::string> RomSet::missing() const {
-    std::vector<std::string> o; for (auto& p : kParts) if (!impl->found.count(p[0])) o.push_back(p[1]);
-    auto& s = setupOf(*impl); if (!impl->found.count(s.hi)) o.push_back("Setup ROM, high"); if (!impl->found.count(s.lo)) o.push_back("Setup ROM, low");
-    return o;
-}
-std::string RomSet::version() const { return setupOf(*impl).version; }
-std::vector<std::string> RomSet::versions() const {
-    std::vector<std::string> v{ version() }; for (auto& s : kSetups) if (s.version != v[0] && impl->found.count(s.hi) && impl->found.count(s.lo)) v.push_back(s.version);
-    if (v[0] != kFirst.version && impl->found.count(kFirst.hi) && impl->found.count(kFirst.lo)) v.push_back(kFirst.version);
-    return v;
-}
-void RomSet::use(const std::string& v) { impl->wanted = v; }
 Bytes factoryMemory(const RomSet& set) { std::string err; auto r = k2::app::Engine::factoryRam(romsOf(set), err); if (r.empty()) throw Error("The K2000 system did not start: " + err); return r; }
 
 // ---------------------------------------------------------------- the engine
@@ -123,6 +84,19 @@ public:
         }
         machine().quiet = false; return o;
     }
+
+    void record(std::function<void(const ChipWrite&)> to) {
+        std::lock_guard<std::mutex> one(loading_); stopSound(); std::lock_guard<std::mutex> l(use_); auto& m = machine(); m.onDevice = nullptr;
+        if (to) {
+            m.onDevice = [to = std::move(to)](const k2::BusEvent& e) {
+                bool chip = e.addr >> 16 == 0x5F || e.addr - ChipWrite::Dsp1 < 0x600 || e.addr - ChipWrite::Dsp2 < 0x600;
+                if (e.write && (chip || (e.addr | 1) == ChipWrite::Effects)) to({ e.cycle, e.addr, e.value, e.size });
+            };
+            planner_.clear(); builtIn_.clear(); held_ = {}; reset(); m.quiet = false;
+        }
+        quiet_ = false;
+    }
+    uint16_t chip(uint32_t a) { std::lock_guard<std::mutex> l(use_); auto& m = machine(); return a >> 16 == 0x5F ? m.calvin.read(a & 0xFFFE) : m.hobbes.read(a >= ChipWrite::Dsp2, a & 0x7FE); }
 
     void setVolume(float v, float b) override { volume_ = v; boost_ = b; }
     void midi(const uint8_t* d, int n) override {
@@ -283,5 +257,8 @@ Objects builtInObjects(const RomSet& roms, const Bytes& factory) {
         catch (const std::exception& x) { std::lock_guard<std::mutex> l(lock); wrong = x.what(); } };
     std::vector<std::thread> more; for (unsigned i = 0; i + 1 < std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u); ++i) more.emplace_back(work); work(); for (auto& t : more) t.join(); if (!wrong.empty()) throw Error(wrong); return all;
 }
+static K2000Engine& original(SoundEngine& e) { if (auto* k = dynamic_cast<K2000Engine*>(&e)) return *k; throw Error("Only the original system has these chips."); }
+void recordChips(SoundEngine& e, std::function<void(const ChipWrite&)> to) { original(e).record(std::move(to)); }
+uint16_t chipRegister(SoundEngine& e, uint32_t address) { return original(e).chip(address); }
 std::unique_ptr<SoundEngine> makeK2000Engine(const RomSet& roms, const Bytes& factory) { return std::make_unique<K2000Engine>(roms, factory); }
 }
