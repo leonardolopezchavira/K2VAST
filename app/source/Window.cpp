@@ -10,13 +10,13 @@ static String bankName(const std::string& path) { return u8(library::fs::u8path(
 // ---------------------------------------------------------------- library
 LibraryView::LibraryView(K2VastProcessor& p) : p_(p) {
     addAndMakeVisible(search_); search_.setFont(sans(13)); search_.setTextToShowWhenEmpty("Name, file or tag", hw::mut); search_.setIndents(9, 0); search_.setJustification(J::centredLeft); search_.setTitle("Search the library"); search_.onTextChange = [this] { query_.text = search_.getText().toStdString(); refresh(false); }; search_.onEscapeKey = [this] { search_.clear(); list_.grabKeyboardFocus(); }; search_.onReturnKey = [this] { if (!found_.empty()) { list_.selectRow(0); open(found_[0].ref); list_.grabKeyboardFocus(); } };
-    addAndMakeVisible(list_); list_.setModel(this); list_.setRowHeight(38); list_.setColour(ListBox::backgroundColourId, hw::bg); list_.setTitle("Library"); addAndMakeVisible(new_); addAndMakeVisible(filter_); new_.onClick = [this] { make(); }; filter_.onClick = [this] { filters(); }; query_.sort = library::Query::Name;
+    addAndMakeVisible(list_); list_.setModel(this); list_.setRowHeight(38); list_.setColour(ListBox::backgroundColourId, hw::bg); list_.setTitle("Library"); addAndMakeVisible(new_); addAndMakeVisible(filter_); new_.onClick = [this] { make(); }; filter_.onClick = [this] { filters(); }; query_.repeats = false; query_.sort = library::Query::Name;
 }
 void LibraryView::setType(int t) { type_ = t; new_.setButtonText(t == Sample_ ? "Import Sample" : t == Setup_ ? "New Setup" : t == Keymap_ ? "New Keymap" : "New Program"); refresh(false); }
 void LibraryView::refresh(bool keep) {
     if (!p_.shared().ready()) { found_.clear(); list_.updateContent(); repaint(); return; }
     query_.types = type_ == Setup_ ? std::vector<int>{ Setup_, SetupK25_ } : std::vector<int>{ type_ }; found_ = p_.library().find(query_); favorites_.clear(); for (auto& f : found_) if (p_.library().mark(f.ref).favorite) favorites_.insert(f.ref);
-    auto y = list_.getVerticalPosition(); list_.updateContent(); select(now_); if (keep) list_.setVerticalPosition(y); filter_.setToggleState(query_.favorites || !query_.repeats || !query_.tag.empty() || !query_.bank.empty(), dontSendNotification); list_.repaint(); repaint();
+    auto y = list_.getVerticalPosition(); list_.updateContent(); select(now_); if (keep) list_.setVerticalPosition(y); filter_.setToggleState(query_.favorites || query_.repeats || !query_.tag.empty() || !query_.bank.empty(), dontSendNotification); list_.repaint(); repaint();
 }
 void LibraryView::select(const library::Ref& r) { now_ = r; for (size_t i = 0; i < found_.size(); ++i) if (found_[i].ref == r) { list_.selectRow(int(i), false, true); return; } list_.deselectAllRows(); }
 void LibraryView::step(int by) { if (found_.empty()) return; int i = list_.getSelectedRow(); i = i < 0 ? 0 : (i + by + int(found_.size())) % int(found_.size()); list_.selectRow(i); open(found_[size_t(i)].ref); }
@@ -41,7 +41,7 @@ void LibraryView::filters() {
     PopupMenu m, banks, tags, sort; auto all = [this] { refresh(false); }; m.addItem("Favorites Only", true, query_.favorites, [=] { query_.favorites = !query_.favorites; all(); }); m.addItem("Each Sound Only Once", true, !query_.repeats, [=] { query_.repeats = !query_.repeats; all(); });
     banks.addItem("All Banks", true, query_.bank.empty(), [=] { query_.bank.clear(); all(); }); banks.addSeparator(); if (p_.shared().ready()) { for (auto& b : p_.library().banks()) banks.addItem(u8(b.path), true, query_.bank == b.path, [=, n = b.path] { query_.bank = n; all(); }); tags.addItem("All Tags", true, query_.tag.empty(), [=] { query_.tag.clear(); all(); }); tags.addSeparator(); for (auto& t : p_.library().tags()) tags.addItem(u8(t), true, query_.tag == t, [=] { query_.tag = t; all(); }); }
     for (auto [n, v] : { std::pair{ "By Name", library::Query::Name }, { "By Bank and Number", library::Query::BankOrder }, { "By Size", library::Query::Size } }) sort.addItem(n, true, query_.sort == v, [=, v = v] { query_.sort = v; query_.descending = v == library::Query::Size; all(); });
-    m.addSubMenu("Bank", banks); m.addSubMenu("Tag", tags); m.addSubMenu("Sort", sort); m.addSeparator(); m.addItem("Show Everything", [=] { auto t = query_.text; auto s = query_.sort; query_ = {}; query_.text = t; query_.sort = s; all(); }); m.showMenuAsync(PopupMenu::Options().withTargetComponent(filter_).withParentComponent(getTopLevelComponent()));
+    m.addSubMenu("Bank", banks); m.addSubMenu("Tag", tags); m.addSubMenu("Sort", sort); m.addSeparator(); m.addItem("Show Everything", [=] { auto t = query_.text; auto s = query_.sort; query_ = {}; query_.repeats = false; query_.text = t; query_.sort = s; all(); }); m.showMenuAsync(PopupMenu::Options().withTargetComponent(filter_).withParentComponent(getTopLevelComponent()));
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -99,6 +99,9 @@ void Window::paintContent(Graphics& g) {
 void Window::say(const String& t) { if (t != message_) { message_ = t; content_.repaint(kPlay, content_.getHeight() - kBottom, content_.getWidth(), 40); } messageTime_ = Time::getMillisecondCounter(); }
 void Window::timerCallback() { if (message_.isNotEmpty() && Time::getMillisecondCounter() - messageTime_ > 6000) { message_.clear(); content_.repaint(kPlay, content_.getHeight() - kBottom, content_.getWidth(), 40); } if (!p_.shared().ready()) library_.repaint(); if (sheet_ && sheet_->getName() == "original") sheet_->refresh(); }
 void Window::update(int w) {
+    if ((w & 2) && !greeted_ && p_.shared().ready() && !p_.session().isOpen()) { // the first sound of the ROMs, so that the keys play at once
+        library::Query q; q.types = { Program_ }; q.sort = library::Query::BankOrder; for (auto& f : p_.library().find(q)) if (library::isRomBank(f.ref.bank)) { greeted_ = true; juce::MessageManager::callAsync([safe = SafePointer<Window>(this), r = f.ref] { if (safe && !safe->p_.session().isOpen()) safe->open(r); }); break; } }
+    if (p_.session().isOpen()) greeted_ = true;
     if (w & 2) { library_.refresh(); screen_.repaint(); if (sheet_) sheet_->refresh(); }
     if (w & 1) { auto& s = p_.session(); undo_.setEnabled(s.canUndo()); redo_.setEnabled(s.canRedo()); undo_.setTooltip(s.canUndo() ? "Undo " + u8(s.undoLabel()) : String()); redo_.setTooltip(s.canRedo() ? "Redo " + u8(s.redoLabel()) : String()); save_.setEnabled(s.modified()); screen_.refresh(); library_.select(s.ref()); layout(); }
     if (w & 4) { screen_.repaint(); if (sheet_) sheet_->refresh(); content_.repaint(kPlay, content_.getHeight() - kBottom, content_.getWidth(), 40); }
