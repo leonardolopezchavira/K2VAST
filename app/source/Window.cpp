@@ -110,7 +110,7 @@ void Window::guarded(std::function<void()> f) { try { f(); } catch (const std::e
 void Window::ask(const String& t, const String& m, std::vector<Dialog::Button> b, std::optional<String> txt) { closeDialog(); dialog_ = std::make_unique<Dialog>(t, m, std::move(b), [this] { closeDialog(); }, txt); content_.addAndMakeVisible(*dialog_); dialog_->setBounds(content_.getLocalBounds()); dialog_->toFront(true); dialog_->focus(); }
 void Window::closeDialog() { if (!dialog_) return; content_.removeChildComponent(dialog_.get()); MessageManager::callAsync([d = std::shared_ptr<Dialog>(std::move(dialog_))] {}); screen_.grabKeyboardFocus(); }
 void Window::closeSheet() { if (!sheet_) return; content_.removeChildComponent(sheet_.get()); MessageManager::callAsync([d = std::shared_ptr<Sheet>(std::move(sheet_))] {}); screen_.setVisible(true); screen_.grabKeyboardFocus(); }
-void Window::showSheet(const String& n) { closeSheet(); auto close = [this] { closeSheet(); }; if (n == "settings") sheet_ = settingsSheet(p_, close, [this](const String& a) { run(a); }); else if (n == "copy") sheet_ = copySheet(p_, close, [this](const String& t) { say(t); }); else sheet_ = originalSheet(p_, close); sheet_->setName(n); content_.addAndMakeVisible(*sheet_); sheet_->setBounds(screen_.getBounds()); screen_.setVisible(false); sheet_->grabKeyboardFocus(); }
+void Window::showSheet(const String& n) { closeSheet(); auto close = [this] { closeSheet(); }; if (n == "settings") sheet_ = settingsSheet(p_, close, [this](const String& a) { run(a); }); else if (n == "copy") sheet_ = copySheet(p_, close, [this](const String& t) { say(t); }); else if (n == "tuning") sheet_ = tuningSheet(p_, screen_, close); else sheet_ = originalSheet(p_, close); sheet_->setName(n); content_.addAndMakeVisible(*sheet_); sheet_->setBounds(screen_.getBounds()); screen_.setVisible(false); sheet_->grabKeyboardFocus(); }
 
 void Window::whenSafe(std::function<void()> f) {
     auto& s = p_.session(); if (!s.modified()) { f(); return; }
@@ -139,6 +139,7 @@ void Window::fileMenu() {
 }
 void Window::run(const String& a) {
     auto& s = p_.session(); auto mode = FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles;
+    if (a == "tuning") { juce::MessageManager::callAsync([safe = SafePointer<Window>(this)] { if (safe) safe->showSheet("tuning"); }); return; }
     if (a.startsWith("new-") && a != "new-bank") { int t = a == "new-setup" ? Setup_ : a == "new-keymap" ? Keymap_ : a == "new-effect" ? Effect_ : Program_; whenSafe([this, t, &s] { guarded([&] { auto bank = s.ref().bank; s.create(t, bank); say("A new object. It is in the library after you save it."); }); }); }
     else if (a == "new") run(library_.type() == Setup_ ? "new-setup" : library_.type() == Keymap_ ? "new-keymap" : library_.type() == Effect_ ? "new-effect" : "new-program");
     else if (a == "new-bank") ask("New Bank", "Name of the new bank", { { "Make", [this](const String& n) { if (n.isNotEmpty()) guarded([&] { p_.library().createBank(n.toStdString()); library_.refresh(); say("The bank is ready. Copy sounds to it with Copy Between Files."); }); } }, { "Cancel", {} } }, String("New Bank"));

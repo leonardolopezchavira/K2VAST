@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "core/krz.h"
+#include "response.h"
 
 namespace kv::player {
 struct LoadResult { bool ok = true; std::vector<std::string> problems; double milliseconds = 0; bool restarted = false; int64_t sampleBytes = 0; };
@@ -20,6 +21,8 @@ public:
     // ---- any thread except the audio thread. One call at a time; it waits until it is done.
     /** plays this program, setup, keymap, sample or effect from now on. bank: the objects that it uses. */
     virtual LoadResult load(const ObjectPtr& root, const Objects& bank) = 0;
+    /** the tuning and the answer to the keyboard, for all sounds */
+    virtual void setResponse(const Response&) {}
     virtual void prepare(double sampleRate) = 0;
     /** frames from a note to its sound */
     virtual int latency() const = 0;

@@ -9,6 +9,7 @@ public:
         add("K2000 ROM files", [this] { auto f = p_.romFolder(); return f == File() ? String("Not chosen") : f.getFullPathName(); }, "Choose Folder", [a] { a("roms"); }); add("", [this] { auto s = p_.host().status(); using S = player::Host::State; return s.state == S::Ready || s.state == S::Loading ? String("The K2000 system runs.") : u8(s.text); });
         add("Library folder", [this] { return p_.libraryFolder().getFullPathName(); }, "Change Folder", [a] { a("library-folder"); }); add("", [this] { return p_.shared().ready() ? String(int(p_.library().banks().size())) + (p_.library().banks().size() == 1 ? " bank, " : " banks, ") + String(int(p_.library().count())) + " objects" : String("Reading the library"); });
         if (p.isStandalone()) add("Audio and MIDI", [] { return String("Sound output, buffer size and MIDI keyboards"); }, "Open", [a] { a("audio"); }); add("Level boost", [this] { return p_.boost().getCurrentValueAsText(); }, "Change", [this] { auto& b = p_.boost(); int n = roundToInt(b.getValue() * 3); b.setValueNotifyingHost(float((n + 1) % 4) / 3); });
+        add("Tuning and response", [this] { return p_.response() == player::Response() ? String("Standard") : String("Changed"); }, "Open", [a] { a("tuning"); });
         add("Computer keyboard", [] { return String("A to ; play notes, Z and X change the octave."); }); add("Version", [] { return String("K2VAST ") + K2VAST_VERSION + ". Free software, AGPL-3.0. Engine: K2000 Reborn by Anthony C. Bartman."; });
     }
     void refresh() override { repaint(); } void lay(Rectangle<int> r) override { area_ = r; int y = r.getY(); for (auto& x : rows_) { x.y = y; if (x.button) x.button->setBounds(r.getRight() - 150, y + 5, 150, 28); y += 38; } }
@@ -52,7 +53,30 @@ private:
     std::unique_ptr<ScreenButton> make(const String& n, int code) { auto b = std::make_unique<ScreenButton>(n); b->onStateChange = [this, code, q = b.get(), down = std::make_shared<bool>(false)] { if (q->isDown() != *down) { *down = q->isDown(); p_.host().button(code, *down); } }; addAndMakeVisible(*b); return b; }
     K2VastProcessor& p_; player::Screen picture_; Rectangle<int> lcd_; std::vector<std::unique_ptr<ScreenButton>> soft_, mode_, move_, digit_;
 };
+/** what a K2000 has in Master and MIDI mode, with its editors for intonation tables, velocity maps and pressure maps */
+class TuningSheet : public Sheet {
+public:
+    TuningSheet(K2VastProcessor& p, ui::Screen& s, std::function<void()> c) : Sheet("Tuning and Response", std::move(c)), p_(p) {
+        using R = player::Response; static const char* notes[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; static const char* levels[] = { "ppp to", "pp to", "p to", "mp to", "mf to", "f to", "ff to", "fff to" };
+        auto cell = [this](const String& id, const String& n, int lo, int hi, std::function<int&(R&)> at, const String& unit) { ui::Cell x; x.id = id; x.label = x.brief = n; x.get = [this, at] { auto r = p_.response(); return at(r); }; x.limits = [lo, hi] { return std::pair{ lo, hi }; }; x.set = [this, at, lo, hi](int v) { auto r = p_.response(); at(r) = jlimit(lo, hi, v); p_.setResponse(r); repaint(); }; x.text = [unit](int v) { return String(v) + unit; }; x.parse = [lo, hi](const String& t) -> std::optional<int> { if (!t.containsAnyOf("0123456789")) return {}; return jlimit(lo, hi, t.getIntValue()); }; return x; };
+        std::vector<ui::Cell> all{ cell("tune", "Tune", -100, 100, [](R& r) -> int& { return r.tune; }, "ct"), cell("transpose", "Transpose", -60, 60, [](R& r) -> int& { return r.transpose; }, "ST"), cell("key", "Key", 0, 11, [](R& r) -> int& { return r.key; }, "") }, ton, vel, pre;
+        all[2].text = [](int v) { return String(notes[jlimit(0, 11, v)]); }; all[2].parse = [](const String& t) -> std::optional<int> { for (int i = 11; i >= 0; --i) if (t.trim().equalsIgnoreCase(notes[i])) return i; return {}; };
+        for (size_t i = 0; i < 12; ++i) ton.push_back(cell("ct" + String(int(i)), String(int(i) + 1) + " " + notes[i], -100, 100, [i](R& r) -> int& { return r.cents[i]; }, "ct"));
+        for (size_t i = 0; i < 8; ++i) { vel.push_back(cell("v" + String(int(i)), levels[i], 0, 127, [i](R& r) -> int& { return r.velocity[i]; }, "")); pre.push_back(cell("p" + String(int(i)), levels[i], 0, 127, [i](R& r) -> int& { return r.pressure[i]; }, "")); }
+        for (auto* l : { &vel, &pre }) for (size_t i = 0; i < 8; ++i) { bool isV = l == &vel; (*l)[i].set = [this, i, isV](int v) { auto r = p_.response(); auto& m = isV ? r.velocity : r.pressure; m[i] = v; for (size_t k = 0; k < 8; ++k) m[k] = k < i ? jmin(m[k], v) : k > i ? jmax(m[k], v) : v; p_.setResponse(r); repaint(); }; }
+        cards_ = std::make_unique<ui::Cards>(s, std::vector<ui::Cards::Card>{ { "All sounds", all }, { "Velocity", vel }, { "Pressure", pre }, { "Intonation (from the key)", ton } }, 250); addAndMakeVisible(*cards_);
+        auto cents = [this](const char* n, std::array<double, 12> ratio) { button(n, [this, ratio] { auto r = p_.response(); for (size_t i = 0; i < 12; ++i) r.cents[i] = roundToInt(1200 * std::log2(ratio[i]) - 100. * double(i)); p_.setResponse(r); }); };
+        std::array<double, 12> equal{}, mean{}; for (size_t i = 0; i < 12; ++i) { equal[i] = std::pow(2., double(i) / 12); int fifths = (int(i) * 7) % 12; if (fifths > 8) fifths -= 12; double f = fifths * std::log2(std::pow(5., .25)); mean[i] = std::pow(2., f - std::floor(f)); }
+        cents("Equal", equal); cents("Just", { 1, 16 / 15., 9 / 8., 6 / 5., 5 / 4., 4 / 3., 45 / 32., 3 / 2., 8 / 5., 5 / 3., 9 / 5., 15 / 8. }); cents("Pythagorean", { 1, 256 / 243., 9 / 8., 32 / 27., 81 / 64., 4 / 3., 729 / 512., 3 / 2., 128 / 81., 27 / 16., 16 / 9., 243 / 128. }); cents("Meantone", mean);
+        auto curve = [this](const char* n, double power) { button(n, [this, power] { auto r = p_.response(); for (size_t i = 0; i < 8; ++i) r.velocity[i] = i == 7 ? 127 : roundToInt(127 * std::pow(double(i + 1) / 8, power)); if (power == 1) r.velocity = R::Linear; p_.setResponse(r); }); }; curve("Velocity: Light", 1.5); curve("Normal", 1); curve("Heavy", .67); button("Everything Standard", [this] { p_.setResponse({}); });
+    }
+    void lay(Rectangle<int> r) override { auto b = r.removeFromTop(28); int x = b.getX(); for (auto& k : buttons_) { int w = k->bestWidth(); k->setBounds(x, b.getY(), w, 28); x += w + 6; } r.removeFromTop(12); cards_->setBounds(r.withHeight(jmin(r.getHeight(), cards_->heightFor(r.getWidth())))); }
+private:
+    void button(const String& n, std::function<void()> f) { auto b = std::make_unique<ScreenButton>(n); b->onClick = [this, f] { f(); repaint(); }; addAndMakeVisible(*b); buttons_.push_back(std::move(b)); }
+    K2VastProcessor& p_; std::unique_ptr<ui::Cards> cards_; std::vector<std::unique_ptr<ScreenButton>> buttons_;
+};
 }
+std::unique_ptr<Sheet> tuningSheet(K2VastProcessor& p, ui::Screen& s, std::function<void()> c) { return std::make_unique<TuningSheet>(p, s, std::move(c)); }
 std::unique_ptr<Sheet> settingsSheet(K2VastProcessor& p, std::function<void()> c, std::function<void(const String&)> a) { return std::make_unique<SettingsSheet>(p, std::move(c), std::move(a)); }
 std::unique_ptr<Sheet> copySheet(K2VastProcessor& p, std::function<void()> c, std::function<void(const String&)> s) { return std::make_unique<CopySheet>(p, std::move(c), std::move(s)); }
 std::unique_ptr<Sheet> originalSheet(K2VastProcessor& p, std::function<void()> c) { return std::make_unique<OriginalSheet>(p, std::move(c)); }

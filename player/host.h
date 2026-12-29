@@ -24,6 +24,7 @@ public:
     /** plays this from now on. If something loads already, only the newest one is loaded after it. */
     void play(const ObjectPtr& root, const Objects& bank);
     void prepare(double rate);
+    void setResponse(const Response&); Response response() const;
     Status status() const;
     /** counts the loads that are done. The engine then has forgotten the wheels. */
     int loads() const { return loads_.load(std::memory_order_acquire); }
@@ -41,7 +42,7 @@ private:
     void say(State, const std::string&, const LoadResult* = nullptr);
     const fs::path cache_; const Maker maker_;
     mutable std::mutex lock_; std::condition_variable work_, idle_;
-    bool stop_ = false, busy_ = false; std::optional<fs::path> newRoms_; fs::path roms_; std::optional<double> newRate_; double rate_ = 48000;
+    bool stop_ = false, busy_ = false; std::optional<fs::path> newRoms_; fs::path roms_; std::optional<double> newRate_; Response response_; bool newResponse_ = false; double rate_ = 48000;
     ObjectPtr root_; Objects bank_; bool newRoot_ = false; Status status_;
     std::mutex engineLock_, windowLock_; std::unique_ptr<SoundEngine> engine_; // the audio thread only tries engineLock_. The window has its own, so that it never stops the sound.
     std::atomic<int> loads_{ 0 }, latency_{ 0 }; std::atomic<float> volume_{ .8f }, boost_{ 1.f };

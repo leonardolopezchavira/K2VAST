@@ -36,4 +36,4 @@ private:
     LibraryView library_; ui::Screen screen_; Keyboard keys_; PanelSlider volume_, data_; Wheel pitch_, mod_; bool showSide_ = true; juce::String message_; juce::uint32 messageTime_ = 0; int lastProblems_ = 0;
     std::unique_ptr<Dialog> dialog_; std::unique_ptr<Sheet> sheet_; std::unique_ptr<juce::FileChooser> chooser_; juce::String warned_;
 };
-std::unique_ptr<Sheet> settingsSheet(K2VastProcessor&, std::function<void()> close, std::function<void(const juce::String&)> action); std::unique_ptr<Sheet> copySheet(K2VastProcessor&, std::function<void()> close, std::function<void(const juce::String&)> say); std::unique_ptr<Sheet> originalSheet(K2VastProcessor&, std::function<void()> close);
+std::unique_ptr<Sheet> tuningSheet(K2VastProcessor&, ui::Screen&, std::function<void()> close); std::unique_ptr<Sheet> settingsSheet(K2VastProcessor&, std::function<void()> close, std::function<void(const juce::String&)> action); std::unique_ptr<Sheet> copySheet(K2VastProcessor&, std::function<void()> close, std::function<void(const juce::String&)> say); std::unique_ptr<Sheet> originalSheet(K2VastProcessor&, std::function<void()> close);

@@ -106,6 +106,11 @@ public:
         r.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); return r;
     }
 
+    void setResponse(const Response& x) override {
+        std::lock_guard<std::mutex> one(loading_); want_ = x.valid(); if (have_ == want_) return;
+        stopSound(); std::lock_guard<std::mutex> l(use_); machine().quiet = true; try { respond(); } catch (...) { machine().quiet = false; quiet_ = false; throw; } machine().quiet = false; quiet_ = false;
+    }
+
     /** a program, setup or keymap in the memory; nullptr if there is none */
     ObjectPtr read(int hash) {
         std::lock_guard<std::mutex> one(loading_), l(use_); machine().quiet = true; ObjectPtr o; auto info = ask(sysex::dir(0, hash), { sysex::Info });
@@ -187,12 +192,23 @@ private:
         auto r = ask(sysex::write(0, i.hash, i.name.empty() ? "K2VAST" : i.name, i.data), { sysex::Info, sysex::Dack, sysex::Dnak });
         if (r->msg == sysex::Dnak) throw Refused("The K2000 system did not take \"" + i.name + "\" (code " + std::to_string(r->code) + ").");
     }
+    // ---- the tables of Master and MIDI mode have no place in the library, so they are not in the plan
+    enum { Intonation = 103, VelocityMap = 104, PressureMap = 105, MasterTable = 100, Table = 20 /* the number of our own ones */, MasterID = 16, MasterSize = 524 };
+    static Bytes to(int type, int id, Bytes b) { b[5] = uint8_t(type >> 7); b[6] = uint8_t(type & 127); b[7] = uint8_t(id >> 7); b[8] = uint8_t(id & 127); return b; }
+    void put(int type, int id, const char* name, const Bytes& d) { if (ask(to(type, id, sysex::write(0, makeHash(1, Program_), name, d)), { sysex::Info, sysex::Dack, sysex::Dnak })->msg == sysex::Dnak) throw Error("The K2000 system did not take the tuning and response."); }
+    void respond() {
+        auto& w = want_; Bytes c; for (int v : w.cents) { c.push_back(uint8_t(v >> 8)); c.push_back(uint8_t(v)); } put(Intonation, Table, "K2VAST", c);
+        put(VelocityMap, Table, "K2VAST", Bytes(w.velocity.begin(), w.velocity.end())); put(PressureMap, Table, "K2VAST", Bytes(w.pressure.begin(), w.pressure.end()));
+        Bytes m; while (int(m.size()) < MasterSize) { int n = std::min(256, MasterSize - int(m.size())); auto r = ask(to(MasterTable, MasterID, sysex::dump(0, makeHash(1, Program_), int(m.size()), n)), { sysex::Load, sysex::Dnak }); if (int(r->data.size()) != n) throw Error("The K2000 system did not send its settings."); m.insert(m.end(), r->data.begin(), r->data.end()); }
+        m[5] = m[7] = m[9] = Table; m[10] = uint8_t(w.key); m[12] = uint8_t(w.transpose); m[13] = uint8_t(w.tune); m[33] = m[35] = Table; // 33 and 35: for the keys of setups
+        put(MasterTable, MasterID, "Master", m); run(50); have_ = w;
+    }
     void press(std::initializer_list<k2::Button> l) { for (auto b : l) for (bool down : { true, false }) { machine().scanner.button(uint8_t(b), down); run(50); } }
     void reset() {
         auto& m = machine(); if (!m.setRam(factory_) || !m.setSamples({})) throw Error("The K2000 system did not start again.");
         m.powerOn(); m.quiet = true; bool good = false;
         for (int i = 0; i < 100 && !good; ++i) { run(100); good = m.screen().find("ProgramMode") != std::string::npos; }
-        run(500); uint8_t b; while (m.midiOut(b)) {} inSetup_ = false; if (!good) throw Error("The K2000 system did not start again.");
+        run(500); uint8_t b; while (m.midiOut(b)) {} inSetup_ = false; have_.reset(); if (!good) throw Error("The K2000 system did not start again.");
     }
     /** there is no MIDI message for this, so it pushes the buttons */
     void selectSetup() {
@@ -216,6 +232,7 @@ private:
         std::array<uint8_t, 128> down = held_; bool setup = p.isSetup(), move = inSetup_ || setup || p.reset;
         if (move) for (int k = 0; k < 128; ++k) if (down[size_t(k)]) { uint8_t off[] = { 0x80, uint8_t(k), 64 }; play(off, 3); }
         if (p.reset) reset();
+        if (have_ != want_) respond();
         if (inSetup_) { press({ k2::Button::Program }); run(300); inSetup_ = false; }
         for (auto& s : p.sounds) {
             size_t n = s.sound.size / 2; int16_t* to = m.sampleRoom(size_t(s.at), n); if (!to) throw Error("The samples are too large.");
@@ -236,6 +253,7 @@ private:
     std::mutex loading_, use_, picture_; // use_: the machine. The audio thread never waits for it.
     double rate_ = 48000; std::atomic<float> volume_{ .8f }, boost_{ 1.f };
     std::atomic<bool> quiet_{ false }, faded_{ false }; std::atomic<uint32_t> lastRender_{ 0 }; uint32_t renders_ = 0; float gain_ = 1; int fade_ = 192;
+    Response want_; std::optional<Response> have_; // what the K2000 system has now
     bool inSetup_ = false; std::array<uint8_t, 128> held_{};
     struct Short { uint8_t data[3]; int size; }; std::array<Short, 512> wait_; int waiting_ = 0; // audio thread
 };

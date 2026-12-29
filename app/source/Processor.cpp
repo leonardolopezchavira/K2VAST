@@ -65,6 +65,7 @@ K2VastProcessor::K2VastProcessor(player::Host::Maker maker) : AudioProcessor(bus
     in_.ensureSize(1 << 16);
     session_.changed = [this](bool sound) { if (sound) { auto [root, bank] = session_.playing(); if (root) host_.play(root, bank); } updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); notify(1); };
     shared_->addChangeListener(this);
+    { auto t = settings().getValue("response"); host_.setResponse(player::Response::from(t.toStdString())); params_.state.setProperty("response", t, nullptr); }
     auto p = settings().getValue("romFolder"); auto f = juce::File::isAbsolutePath(p) ? juce::File(p) : knownRomFolder(); if (f != juce::File()) host_.setRoms(pathOf(f));
 #if !K2VAST_TESTS
     if (isStandalone()) juce::MessageManager::callAsync([] { // every MIDI keyboard plays, without a visit to the settings
@@ -77,6 +78,7 @@ void K2VastProcessor::showAudioSettings() {
     if (auto* h = juce::StandalonePluginHolder::getInstance()) h->showAudioSettingsDialog();
 #endif
 }
+void K2VastProcessor::setResponse(const player::Response& r) { auto t = juce::String(r.valid().text()); host_.setResponse(r); params_.state.setProperty("response", t, nullptr); settings().setValue("response", t); updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true)); }
 void K2VastProcessor::setRomFolder(const juce::File& f) { settings().setValue("romFolder", f.getFullPathName()); host_.setRoms(pathOf(f)); }
 juce::File K2VastProcessor::libraryFolder() const { return shared_->ready() ? juce::File(juce::String::fromUTF8(shared_->library.folder().u8string().c_str())) : juce::File(); }
 void K2VastProcessor::setLibraryFolder(const juce::File& f) { settings().setValue("libraryFolder", f.getFullPathName()); session_.close(); shared_->open(f); notify(2); }
@@ -156,7 +158,7 @@ bool K2VastProcessor::parse(const void* data, int size, juce::String& parameters
 }
 void K2VastProcessor::setStateInformation(const void* data, int size) {
     Saved s; juce::String p; try { if (!parse(data, size, p, s)) return; } catch (const std::exception&) { return; }
-    if (auto x = juce::parseXML(p)) params_.replaceState(juce::ValueTree::fromXml(*x));
+    if (auto x = juce::parseXML(p)) { params_.replaceState(juce::ValueTree::fromXml(*x)); host_.setResponse(player::Response::from(params_.state.getProperty("response").toString().toStdString())); }
     auto r = s.objects.find(s.root); if (r == s.objects.end()) return;
     host_.play(r->second, s.objects); { std::lock_guard<std::mutex> l(stateLock_); pending_ = std::move(s); } triggerAsyncUpdate();
 }

@@ -42,6 +42,8 @@ public:
     /** where a wheel is now, 0 to 1, also when MIDI moved it */
     float shown(Control c) const { return shown_[size_t(c)].load(); }
     juce::MidiKeyboardState& keys() { return keys_; }
+    /** the tuning and the answer to the keyboard. A project of a DAW keeps its own; a new one starts with the last one */
+    void setResponse(const kv::player::Response&); kv::player::Response response() const { return host_.response(); }
     void panic() { panic_ = true; }
     /** the window hears of each change: 1 the open sound, 2 the library, 4 the engine */
     std::function<void(int)> windowUpdate;

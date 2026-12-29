@@ -58,9 +58,11 @@ Host::~Host() { { std::lock_guard<std::mutex> l(lock_); stop_ = true; } work_.no
 void Host::setRoms(const fs::path& f) { { std::lock_guard<std::mutex> l(lock_); newRoms_ = f; status_.state = State::Starting; ++status_.number; } work_.notify_all(); }
 fs::path Host::roms() const { std::lock_guard<std::mutex> l(lock_); return newRoms_ ? *newRoms_ : roms_; }
 void Host::play(const ObjectPtr& r, const Objects& b) { { std::lock_guard<std::mutex> l(lock_); root_ = r; bank_ = b; newRoot_ = true; } work_.notify_all(); }
+void Host::setResponse(const Response& r) { { std::lock_guard<std::mutex> l(lock_); if (response_ == r.valid()) return; response_ = r.valid(); newResponse_ = true; } work_.notify_all(); }
+Response Host::response() const { std::lock_guard<std::mutex> l(lock_); return response_; }
 void Host::prepare(double rate) { { std::lock_guard<std::mutex> l(lock_); if (rate <= 0 || (rate == rate_ && !newRate_)) return; newRate_ = rate; } work_.notify_all(); }
 Host::Status Host::status() const { std::lock_guard<std::mutex> l(lock_); return status_; }
-bool Host::wait(int ms) { std::unique_lock<std::mutex> l(lock_); return idle_.wait_for(l, std::chrono::milliseconds(ms), [&] { return !busy_ && !newRoms_ && !newRate_ && !(newRoot_ && engine_); }); }
+bool Host::wait(int ms) { std::unique_lock<std::mutex> l(lock_); return idle_.wait_for(l, std::chrono::milliseconds(ms), [&] { return !busy_ && !newRoms_ && !newRate_ && !((newRoot_ || newResponse_) && engine_); }); }
 void Host::say(State s, const std::string& t, const LoadResult* r) {
     std::lock_guard<std::mutex> l(lock_); status_.state = s; status_.text = t; ++status_.number;
     if (r) { status_.problems = r->problems; status_.milliseconds = r->milliseconds; status_.sampleBytes = r->sampleBytes; }
@@ -69,14 +71,14 @@ void Host::run() {
     std::unique_lock<std::mutex> l(lock_);
     for (;;) {
         busy_ = false; idle_.notify_all();
-        work_.wait(l, [&] { return stop_ || newRoms_ || (engine_ && (newRate_ || newRoot_)) || (!engine_ && newRate_); });
+        work_.wait(l, [&] { return stop_ || newRoms_ || (engine_ && (newRate_ || newRoot_ || newResponse_)) || (!engine_ && newRate_); });
         if (stop_) return;
         busy_ = true;
         if (newRate_ && !engine_) { rate_ = *newRate_; newRate_.reset(); continue; }
         if (newRoms_) {
-            auto folder = *newRoms_; newRoms_.reset(); if (newRate_) { rate_ = *newRate_; newRate_.reset(); } double rate = rate_; l.unlock();
+            auto folder = *newRoms_; newRoms_.reset(); if (newRate_) { rate_ = *newRate_; newRate_.reset(); } double rate = rate_; auto answer = response_; newResponse_ = false; l.unlock();
             std::unique_ptr<SoundEngine> made; std::string why;
-            if (!folder.empty()) try { made = maker_(folder, cache_, [&](const std::string& t) { say(State::Starting, t); }); made->prepare(rate); } catch (const std::exception& e) { why = e.what(); made.reset(); }
+            if (!folder.empty()) try { made = maker_(folder, cache_, [&](const std::string& t) { say(State::Starting, t); }); made->prepare(rate); made->setResponse(answer); } catch (const std::exception& e) { why = e.what(); made.reset(); }
             if (made) { latency_ = made->latency(); { std::lock_guard<std::mutex> w(windowLock_), e(engineLock_); std::swap(engine_, made); } made.reset(); say(State::Ready, "Ready"); }
             else say(folder.empty() ? State::NoFolder : State::NoRoms, folder.empty() ? "Choose the folder with your K2000 ROM files." : why);
             l.lock(); if (!engine_ || why.empty()) roms_ = folder;
@@ -84,6 +86,7 @@ void Host::run() {
             continue;
         }
         if (newRate_) { rate_ = *newRate_; newRate_.reset(); double r = rate_; l.unlock(); { std::lock_guard<std::mutex> e(engineLock_); engine_->prepare(r); latency_ = engine_->latency(); } l.lock(); continue; }
+        if (newResponse_) { newResponse_ = false; auto r = response_; l.unlock(); try { engine_->setResponse(r); loads_.fetch_add(1, std::memory_order_release); } catch (const std::exception& e) { say(State::Failed, e.what()); } l.lock(); continue; }
         auto root = root_; auto bank = bank_; newRoot_ = false; l.unlock();
         if (root) {
             say(State::Loading, "Loading " + root->name); LoadResult r;
