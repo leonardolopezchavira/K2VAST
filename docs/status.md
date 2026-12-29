@@ -34,7 +34,7 @@ On a Mac these numbers are not known yet.
 Both synths played the same notes with 1,495 programs and 753 setups of five ROM versions, and with 15 programs that have samples of their own (29 December 2026). No two takes of a K2000 are equal, because LFOs and random values run freely. So the question is whether K2VAST is further from Reborn than Reborn is from itself.
 
 - **Programs:** they match. The typical difference in level is 0.1 to 0.2 dB. In a few of the 1.2 and 1.0C ROMs, a small difference stays, mostly under 1 dB. For 1.0C this is expected: Reborn plays them with their own old system, and K2VAST with 3.87.
-- **Setups:** they match when both use the same velocity curve. K2VAST uses its own linear curve for setups, as for programs, and the K2000 has a curve for its keyboard. With it, soft notes are about 10 dB quieter on the K2000 and the loudest ones about 1.5 dB louder.
+- **Setups:** they match, also in how they answer velocity: setups have the curve of the K2000's own keyboard, and programs have the linear curve that the K2000 uses for MIDI. The older setup ROMs have another keyboard curve. K2VAST uses the curve of the ROM that it runs, so setups of the older ROMs are 1.5 to 2 dB louder than on an old K2000.
 - **An effect that is not there:** the K2VX setups 671, 679 and 688 use effect 309, which their ROM does not have. The K2000 keeps the effect of the sound before, and K2VAST takes effect 1.
 - **Found and corrected:** the effects unit stood still while a sound was loaded. After some setups it crashed, and every sound after that had the wrong effect.
 

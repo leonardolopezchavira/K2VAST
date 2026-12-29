@@ -6,8 +6,8 @@ Each folder has some takes of each sound. No two takes of a K2000 are equal, bec
 the notes. So the question is not "are they equal?", but "is K2VAST further from Reborn than Reborn is from itself?".
 The distance is the mean difference in dB of what is heard, in third octaves and half seconds. Use 8 takes or more to judge one sound.
 
-Setups are further on purpose: K2VAST lets them answer velocity like programs (tables 33 and 35 of Master, see respond() in
-player/k2000_engine.cpp), and Reborn has the curve of the K2000's own keys. With that curve in K2VAST too, they are equal.
+The curve for the keys of setups comes from the setup ROM of the engine. So compare setups of the K2VX and 6.0 ROMs: the older
+ROMs have another curve, and in K2VAST their setups are 1.5 to 2 dB louder.
 """
 import os, sys
 from itertools import combinations

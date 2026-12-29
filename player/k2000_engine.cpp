@@ -193,14 +193,23 @@ private:
         if (r->msg == sysex::Dnak) throw Refused("The K2000 system did not take \"" + i.name + "\" (code " + std::to_string(r->code) + ").");
     }
     // ---- the tables of Master and MIDI mode have no place in the library, so they are not in the plan
-    enum { Intonation = 103, VelocityMap = 104, PressureMap = 105, MasterTable = 100, Table = 20 /* the number of our own ones */, MasterID = 16, MasterSize = 524 };
+    enum { Intonation = 103, VelocityMap = 104, PressureMap = 105, MasterTable = 100, Table = 20 /* the number of our own ones */, KeyTable = 21, MasterID = 16, MasterSize = 524 };
     static Bytes to(int type, int id, Bytes b) { b[5] = uint8_t(type >> 7); b[6] = uint8_t(type & 127); b[7] = uint8_t(id >> 7); b[8] = uint8_t(id & 127); return b; }
     void put(int type, int id, const char* name, const Bytes& d) { if (ask(to(type, id, sysex::write(0, makeHash(1, Program_), name, d)), { sysex::Info, sysex::Dack, sysex::Dnak })->msg == sysex::Dnak) throw Error("The K2000 system did not take the tuning and response."); }
+    Bytes table(int type, int id, int from, int n) { auto r = ask(to(type, id, sysex::dump(0, makeHash(1, Program_), from, n)), { sysex::Load, sysex::Dnak }); if (int(r->data.size()) != n) throw Error("The K2000 system did not send its settings."); return r->data; }
+    /** The K2000 has a curve of its own for its keyboard, and setups play from the keyboard: first the user's curve, then this one.
+        A curve has the highest velocities that still give 15, 31 ... 127, with straight lines between them. */
+    static Bytes through(const std::array<int, 8>& user, const Bytes& keyboard) {
+        Bytes o; for (int v : keyboard) { v = std::min(v, 127); int i = v / 16, lo = i ? user[size_t(i - 1)] : 0, hi = user[size_t(i)], start = i ? 16 * i - 1 : 0, end = 16 * i + 15; o.push_back(uint8_t(std::lround(lo + double(hi - lo) * (v - start) / (end - start)))); }
+        return o;
+    }
     void respond() {
         auto& w = want_; Bytes c; for (int v : w.cents) { c.push_back(uint8_t(v >> 8)); c.push_back(uint8_t(v)); } put(Intonation, Table, "K2VAST", c);
         put(VelocityMap, Table, "K2VAST", Bytes(w.velocity.begin(), w.velocity.end())); put(PressureMap, Table, "K2VAST", Bytes(w.pressure.begin(), w.pressure.end()));
-        Bytes m; while (int(m.size()) < MasterSize) { int n = std::min(256, MasterSize - int(m.size())); auto r = ask(to(MasterTable, MasterID, sysex::dump(0, makeHash(1, Program_), int(m.size()), n)), { sysex::Load, sysex::Dnak }); if (int(r->data.size()) != n) throw Error("The K2000 system did not send its settings."); m.insert(m.end(), r->data.begin(), r->data.end()); }
-        m[5] = m[7] = m[9] = Table; m[10] = uint8_t(w.key); m[12] = uint8_t(w.transpose); m[13] = uint8_t(w.tune); m[33] = m[35] = Table; // 33 and 35: for the keys of setups
+        Bytes m; while (int(m.size()) < MasterSize) { auto d = table(MasterTable, MasterID, int(m.size()), std::min(256, MasterSize - int(m.size()))); m.insert(m.end(), d.begin(), d.end()); }
+        m[5] = m[7] = m[9] = Table; m[10] = uint8_t(w.key); m[12] = uint8_t(w.transpose); m[13] = uint8_t(w.tune); // 33 and 35: for the keys of setups
+        if (m[33] != KeyTable) { keyVelocity_ = table(VelocityMap, m[33], 0, 8); keyPressure_ = table(PressureMap, m[35], 0, 8); } // a fresh memory has those of the K2000
+        put(VelocityMap, KeyTable, "K2VAST Keys", through(w.velocity, keyVelocity_)); put(PressureMap, KeyTable, "K2VAST Keys", through(w.pressure, keyPressure_)); m[33] = m[35] = KeyTable;
         put(MasterTable, MasterID, "Master", m); run(50); have_ = w;
     }
     void press(std::initializer_list<k2::Button> l) { for (auto b : l) for (bool down : { true, false }) { machine().scanner.button(uint8_t(b), down); run(50); } }
@@ -253,7 +262,7 @@ private:
     std::mutex loading_, use_, picture_; // use_: the machine. The audio thread never waits for it.
     double rate_ = 48000; std::atomic<float> volume_{ .8f }, boost_{ 1.f };
     std::atomic<bool> quiet_{ false }, faded_{ false }; std::atomic<uint32_t> lastRender_{ 0 }; uint32_t renders_ = 0; float gain_ = 1; int fade_ = 192;
-    Response want_; std::optional<Response> have_; // what the K2000 system has now
+    Response want_; std::optional<Response> have_; Bytes keyVelocity_, keyPressure_; // what the K2000 system has now, and its own curves for the keyboard
     bool inSetup_ = false; std::array<uint8_t, 128> held_{};
     struct Short { uint8_t data[3]; int size; }; std::array<Short, 512> wait_; int waiting_ = 0; // audio thread
 };
