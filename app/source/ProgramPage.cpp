@@ -45,7 +45,7 @@ namespace {
 Colour sourceColour(int v) {
     if (v == 0) return ink::dim; if ((v >= 114 && v <= 117) || (v >= 40 && v <= 41) || (v >= 60 && v <= 61)) return ink::yellow; if (v == 110 || v == 111 || v == 38) return ink::green; if (v == 112 || v == 113 || v == 118 || v == 119 || v == 39 || v == 42) return ink::purple; if (v >= 120 && v <= 126) return ink::orange; if (v >= 127) return v >= 129 && v <= 132 ? ink::pink : ink::text; return ink::pink; }
 /** the sources of the strip in the middle, with others that are the same in another form */
-struct Tile { const char* name; int source; std::vector<int> also; int section; Colour colour; };
+struct Tile { const char* name; int source; std::vector<int> also; int section; const Colour& colour; };
 const std::vector<Tile>& tiles() {
     static const std::vector<Tile> t{ { "VEL", 100, { 101, 105, 130 }, 5, ink::pink }, { "KEY", 98, { 99, 129, 131, 132 }, 5, ink::pink }, { "PWHEEL", 35, { 37 }, -1, ink::pink }, { "MWHEEL", 1, { 36 }, -1, ink::pink }, { "PRESS", 33, { 34, 102, 103 }, -1, ink::pink }, { "DATA", 6, {}, -1, ink::pink }, { "AMPENV", 120, {}, 0, ink::orange }, { "ENV2", 121, {}, 0, ink::orange }, { "ENV3", 122, {}, 0, ink::orange },
         { "LFO1", 114, { 115 }, 2, ink::yellow }, { "LFO2", 116, { 117, 40, 41 }, 2, ink::yellow }, { "ASR1", 110, {}, 3, ink::green }, { "ASR2", 111, { 38 }, 3, ink::green }, { "FUN1", 112, {}, 4, ink::purple }, { "FUN2", 113, { 39 }, 4, ink::purple }, { "FUN3", 118, {}, 4, ink::purple }, { "FUN4", 119, { 42 }, 4, ink::purple } }; return t;
@@ -89,7 +89,7 @@ void drawSource(Graphics& g, Program_t m, int source, Rectangle<float> r, Colour
         case 114: case 115: line(lfoPath(m, prog::LFO1, r)); return; case 116: case 117: case 40: case 41: line(lfoPath(m, prog::LFO2, r)); return;
         case 110: look::curve(g, asrPath(m, prog::ASR1, r), r.getBottom(), c, 1.8f); return; case 111: case 38: look::curve(g, asrPath(m, prog::ASR2, r), r.getBottom(), c, 1.8f); return;
         case 0: g.setColour(ink::line); g.fillRect(r.withHeight(1.5f).withCentre(r.getCentre())); return;
-        default: if (source >= 112 && source <= 119) { int tag = source == 112 ? prog::FUN1 : source == 113 ? prog::FUN2 : source == 118 ? prog::FUN3 : prog::FUN4; auto [mod, l] = modulator(m, tag); if (mod) { g.setColour(c); g.setFont(look::font(12.5f)); g.drawFittedText(m.shown(mod->fields[0], l), r.toNearestInt(), J::centred, 2, .7f); } return; }
+        default: if (source >= 112 && source <= 119) { int tag = source == 112 ? prog::FUN1 : source == 113 ? prog::FUN2 : source == 118 ? prog::FUN3 : prog::FUN4; auto [mod, l] = modulator(m, tag); if (mod) { g.setColour(c == ink::track || c == ink::line ? ink::dim : c); g.setFont(look::font(12.5f)); g.drawFittedText(m.shown(mod->fields[0], l), r.toNearestInt(), J::centred, 2, .7f); } return; }
             Path p; p.startNewSubPath(r.getBottomLeft()); p.lineTo(r.getTopRight()); look::curve(g, p, r.getBottom(), c, 1.8f); }
 }
 /** the response of a filter, the curve of a shaper or the wave of an oscillator. It shows the idea, it is not a measurement. */
@@ -115,7 +115,7 @@ public:
     explicit LayerTabs(Program_t m) : m_(m) { setTitle("Layers"); }
     void paint(Graphics& g) override {
         auto q = m_.get(); if (!q) return; lay(); auto& se = m_.s.session();
-        for (auto& t : tabs_) { bool on = t.layer == m_.layer(), sound = se.solo() >= 0 ? se.solo() == t.layer : !se.muted(t.layer); auto r = t.area; look::panel(g, r.withHeight(on ? r.getHeight() + 6 : r.getHeight()), on ? ink::panel : ink::panel2); if (over_ == t.layer && !on) { g.setColour(Colours::white.withAlpha(.04f)); g.fillRoundedRectangle(r, 5); }
+        for (auto& t : tabs_) { bool on = t.layer == m_.layer(), sound = se.solo() >= 0 ? se.solo() == t.layer : !se.muted(t.layer); auto r = t.area; look::panel(g, r.withHeight(on ? r.getHeight() + 6 : r.getHeight()), on ? ink::panel : ink::panel2); if (over_ == t.layer && !on) { g.setColour(look::ink::hover); g.fillRoundedRectangle(r, 5); }
             auto c = power(t); g.setColour(ink::box); g.fillEllipse(c); g.setColour(ink::line); g.drawEllipse(c, 1); auto p = Drawable::parseSVGPath("M9 4V8.5M6.2 5.8A4.3 4.3 0 1 0 11.8 5.8"); g.setColour(sound ? ink::teal : ink::dim); g.strokePath(p, PathStrokeType(1.5f), AffineTransform::translation(c.getX(), c.getY()));
             auto col = on ? ink::text : ink::mut; float x = r.getX() + 36; if (r.getWidth() > 200) { text(g, "LAYER " + String(t.layer + 1) + " :", { x, r.getY(), 66, r.getHeight() }, 14.5f, col, J::centredLeft, look::Bold); x += 64; } else { text(g, String(t.layer + 1), { x, r.getY(), 20, r.getHeight() }, 14.5f, col, J::centredLeft, look::Bold); x += 20; }
             text(g, sourceName(t.layer), { x, r.getY(), r.getRight() - x - 50, r.getHeight() }, 14.5f, col); auto s = solo(t); if (se.solo() == t.layer) { g.setColour(ink::yellow); g.fillRoundedRectangle(s, 3); } text(g, "S", s, 12, se.solo() == t.layer ? ink::dark : ink::dim, J::centred, look::Bold);
@@ -149,7 +149,7 @@ public:
     explicit SignalPath(Program_t m) : m_(m) { setTitle("Signal path"); }
     void paint(Graphics& g) override {
         auto q = m_.get(); if (!q) return; int a = m_.read(prog::algorithmField()); auto bl = prog::blocks(*q, m_.layer()); bool km = prog::usesKeymap(a); lay(bl);
-        for (size_t i = 0; i < parts_.size(); ++i) { auto& p = parts_[i]; bool dead = !km && i < 2; auto r = p.picture; look::panel(g, r, ink::well, 4); bool click = p.choices > 1 || i == 0; auto t = p.title.reduced(p.choices > 1 ? 26.f : 4.f, 0); g.setFont(look::font(14.5f, look::Medium)); g.setColour(dead ? ink::dim : over_ == int(i) && click ? Colours::white : ink::text); g.drawFittedText(p.name, t.toNearestInt(), J::centred, 1, .75f);
+        for (size_t i = 0; i < parts_.size(); ++i) { auto& p = parts_[i]; bool dead = !km && i < 2; auto r = p.picture; look::panel(g, r, ink::well, 4); bool click = p.choices > 1 || i == 0; auto t = p.title.reduced(p.choices > 1 ? 26.f : 4.f, 0); g.setFont(look::font(14.5f, look::Medium)); g.setColour(dead ? ink::dim : over_ == int(i) && click ? look::ink::bright : ink::text); g.drawFittedText(p.name, t.toNearestInt(), J::centred, 1, .75f);
             if (p.choices > 1) for (int d : { -1, 1 }) { Path v; auto e = arrow(p, d).getCentre(); float k = float(d) * 2.2f; v.startNewSubPath(e.x - k, e.y - 4); v.lineTo(e.x + k, e.y); v.lineTo(e.x - k, e.y + 4); g.setColour(ink::mut); g.strokePath(v, PathStrokeType(1.6f)); }
             g.saveState(); Path clip; clip.addRoundedRectangle(r, 4); g.reduceClipRegion(clip); if (dead) text(g, i ? String() : String("Not used by this algorithm"), r, 12, ink::dim, J::centred); else if (i == 0) keymap(g, r.reduced(8, 7)); else if (i == 1) { int s = m_.read(prog::field("pitch", "src1")); drawSource(g, m_, s, r.reduced(10, 12), sourceColour(s)); if (s) text(g, u8(prog::sourceName(s)), r.reduced(8, 3).withHeight(14), 11.5f, sourceColour(s), J::centredRight); }
             else if (i + 1 == parts_.size()) output(g, r, a); else drawBlock(g, m_, bl[i - 2], r); g.restoreState(); }
@@ -194,8 +194,8 @@ class SourceStrip : public Component {
 public:
     explicit SourceStrip(Program_t m) : m_(m) { setTitle("Modulation sources"); }
     void paint(Graphics& g) override {
-        look::panel(g, getLocalBounds().toFloat(), Colour(0xff141518)); auto u = used(m_); auto& t = tiles();
-        for (size_t i = 0; i < t.size(); ++i) { auto r = area(i); bool on = uses(u, t[i]); look::panel(g, r, on ? ink::panel : ink::tile, 4); if (int(i) == over_ && t[i].section >= 0) { g.setColour(Colours::white.withAlpha(.05f)); g.fillRoundedRectangle(r, 4); } String n = t[i].name; if ((t[i].source == 116 && shared(m_, prog::LFO2)) || (t[i].source == 111 && shared(m_, prog::ASR2)) || (t[i].source == 113 && shared(m_, prog::FUN2)) || (t[i].source == 119 && shared(m_, prog::FUN4))) n = "G" + n;
+        look::panel(g, getLocalBounds().toFloat(), ink::strip); auto u = used(m_); auto& t = tiles();
+        for (size_t i = 0; i < t.size(); ++i) { auto r = area(i); bool on = uses(u, t[i]); look::panel(g, r, on ? ink::panel : ink::tile, 4); if (int(i) == over_ && t[i].section >= 0) { g.setColour(look::ink::hover); g.fillRoundedRectangle(r, 4); } String n = t[i].name; if ((t[i].source == 116 && shared(m_, prog::LFO2)) || (t[i].source == 111 && shared(m_, prog::ASR2)) || (t[i].source == 113 && shared(m_, prog::FUN2)) || (t[i].source == 119 && shared(m_, prog::FUN4))) n = "G" + n;
             text(g, n, r.withHeight(28), 13.5f, on ? t[i].colour : ink::dim, J::centred, look::Medium); auto p = r.withTrimmedTop(30).reduced(9, 0).withTrimmedBottom(10); drawSource(g, m_, t[i].source, p, on ? t[i].colour : ink::line); }
     }
     void mouseMove(const MouseEvent& e) override { int n = at(e.position); if (n != over_) { over_ = n; repaint(); setMouseCursor(n >= 0 && tiles()[size_t(n)].section >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor); } } void mouseExit(const MouseEvent&) override { over_ = -1; repaint(); }
@@ -234,7 +234,7 @@ private:
 class Picture : public Component { public: Picture(Program_t m, int source, Colour c) : m_(m), source_(source), c_(c) { setInterceptsMouseClicks(false, false); } void paint(Graphics& g) override { look::panel(g, getLocalBounds().toFloat(), ink::well, 4); drawSource(g, m_, source_, getLocalBounds().toFloat().reduced(12, 12), c_); } private: Program_t m_; int source_; Colour c_; };
 
 // ---------------------------------------------------------------- the page
-struct Section { const char* name; Colour colour; };
+struct Section { const char* name; const Colour& colour; };
 const Section kSections[] = { { "ENVELOPES", ink::orange }, { "ENVELOPE CONTROL", ink::orange }, { "LFO", ink::yellow }, { "ASR", ink::green }, { "FUNCTIONS", ink::purple }, { "LAYER SETTINGS", ink::pink } };
 class SectionTabs : public Component {
 public:

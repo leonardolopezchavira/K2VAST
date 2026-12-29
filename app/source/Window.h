@@ -26,11 +26,11 @@ public:
     static constexpr int Width = 1440, Height = 900, Bar = 50;
     explicit Window(K2VastProcessor&); ~Window() override; void paint(juce::Graphics& g) override { g.fillAll(look::ink::back); } void resized() override; bool keyPressed(const juce::KeyPress&) override; bool keyStateChanged(bool) override;
     bool isInterestedInFileDrag(const juce::StringArray&) override { return true; } void filesDropped(const juce::StringArray&, int, int) override;
-    void open(const kv::library::Ref&); void run(const juce::String& action); void importFiles(const juce::Array<juce::File>&); ui::Screen& screen() { return screen_; } LibraryPanel& list() { return library_; } void showSheet(const juce::String&); void showLibrary(bool);
+    void open(const kv::library::Ref&); void run(const juce::String& action); void importFiles(const juce::Array<juce::File>&); ui::Screen& screen() { return screen_; } LibraryPanel& list() { return library_; } void showSheet(const juce::String&); void showLibrary(bool); void appearance(bool light);
 private:
     struct Content : juce::Component { Window& w; explicit Content(Window& x) : w(x) {} void paint(juce::Graphics& g) override { w.paintContent(g); } void mouseDown(const juce::MouseEvent&) override { w.screen_.grabKeyboardFocus(); } };
     /** behind the library: a click there closes it */
-    struct Shade : juce::Component { Window& w; explicit Shade(Window& x) : w(x) {} void paint(juce::Graphics& g) override { g.fillAll(juce::Colours::black.withAlpha(.6f)); } void mouseDown(const juce::MouseEvent&) override { w.showLibrary(false); } };
+    struct Shade : juce::Component { Window& w; explicit Shade(Window& x) : w(x) {} void paint(juce::Graphics& g) override { g.fillAll(look::ink::veil); } void mouseDown(const juce::MouseEvent&) override { w.showLibrary(false); } };
     struct Toast : juce::Component { juce::String text; Toast() { setInterceptsMouseClicks(false, false); } void paint(juce::Graphics&) override; };
     void paintContent(juce::Graphics&); void layout(); void update(int what); void say(const juce::String&); void status(); void ask(const juce::String& title, const juce::String& message, std::vector<Dialog::Button>, std::optional<juce::String> text = {}); void closeDialog(); void closeSheet(); void timerCallback() override; void parentHierarchyChanged() override;
     void whenSafe(std::function<void()>); bool save(); void setScale(float); void menu(); void chooseFiles(const juce::String& title, const juce::String& types, int flags, std::function<void(const juce::FileChooser&)>); void chooseBank(std::function<void(const std::string&)>); void exportRefs(const std::vector<kv::library::Ref>&); void guarded(std::function<void()>); void showType(int type);

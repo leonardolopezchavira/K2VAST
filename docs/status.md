@@ -6,6 +6,7 @@ Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keym
 
 - **Formats:** standalone app, VST3 and Audio Unit for Macs with Apple Silicon. The window and the plug-in also build on Linux, for the tests.
 - **One window:** the signal path of a program, its modulation sources, envelopes, effect and play controls are on one screen. A click on the name at the top opens the library over it.
+- **Light and Dark:** the window opens in the light look, and Settings has the dark one.
 - **Library:** a folder of normal .krz files of any size. Search, tags, favorites, notes, copy between banks. K2VAST adds the programs, setups, keymaps and effects of every setup ROM that it finds, once.
 - **Import and export:** .krz, .k25 and .k26 files, WAV and AIFF samples; .krz files for a real K2000.
 - **Program editor:** all 31 algorithms and their functions, envelopes, LFOs, FUNs, layers, output, effect and common values, with undo and compare.

@@ -8,14 +8,18 @@
 namespace look {
 using juce::Colour; using juce::String; using juce::Graphics; using juce::Rectangle; using juce::Point; using juce::Path; using juce::Justification;
 namespace ink {
-const Colour back{ 0xff0f1012 }, bar{ 0xff212328 }, panel{ 0xff26282d }, panel2{ 0xff1d1f23 }, well{ 0xff17181c }, box{ 0xff121316 }, tile{ 0xff1f2126 }, line{ 0xff3a3d45 }, track{ 0xff4a4d56 }, button{ 0xff2d3037 }, text{ 0xffe9eaee }, mut{ 0xff9da1ab }, dim{ 0xff6b6f7a }, dark{ 0xff101113 }, chosen{ 0xff1f4d4b },
-    teal{ 0xff3fd0c4 }, pink{ 0xfff05fb5 }, orange{ 0xfff58a4b }, yellow{ 0xfff0c44c }, green{ 0xff62cf7a }, purple{ 0xffa58bff }; // the last five are the families of modulation sources
+/** all colors of one look. Text keeps a contrast of at least 4.5 to 1 on the panels. */
+struct Inks { uint32_t back, bar, panel, panel2, well, box, tile, line, track, button, text, mut, dim, dark, chosen, teal, pink, orange, yellow, green, purple /* the last five are the families of modulation sources */, strip, key, bigTop, bigLow, bigMark, knobTop, knobLow, knobMark, knobEdge, offTop, offLow, bright, hover, veil, shadow; };
+extern Colour back, bar, panel, panel2, well, box, tile, line, track, button, text, mut, dim, dark, chosen, teal, pink, orange, yellow, green, purple, strip, key, bigTop, bigLow, bigMark, knobTop, knobLow, knobMark, knobEdge, offTop, offLow, bright, hover, veil, shadow;
+/** Light, which is the standard, or Dark. Window::appearance() also changes the windows that are open. */
+void use(bool light); bool light();
 }
 /** the names that the pages use */
 struct Scheme { Colour bg, line, text, mut, on, onText, head, headText, c1, c2, track, grid; };
-const Scheme& screen();
+Scheme screen();
 
 enum Weight { Regular, Medium, Bold };
+/** three sizes only: 12.5 for values and small names, 14 for names and buttons, 18 for titles. The name of the app is larger. */
 juce::Font font(float size, Weight = Regular);
 float widthOf(const String&, const juce::Font&);
 void text(Graphics&, const String&, Rectangle<float>, float size, Colour, Justification = Justification::centredLeft, Weight = Regular);
@@ -27,7 +31,7 @@ void knob(Graphics&, Point<float> centre, float radius, float v, float zero, Col
 Point<float> onKnob(Point<float> centre, float radius, float v);
 
 /** a button of a page */
-class ScreenButton : public juce::Button { public: explicit ScreenButton(const String& t = {}) : Button(t) { setButtonText(t); setMouseCursor(juce::MouseCursor::PointingHandCursor); } int icon = 0; float height = 14; bool plain = false, strong = false; /* icon: -1 and 1 are arrows */ Justification place = Justification::centred; int bestWidth() const; void paintButton(Graphics&, bool, bool) override; };
+class ScreenButton : public juce::Button { public: explicit ScreenButton(const String& t = {}) : Button(t) { setButtonText(t); setMouseCursor(juce::MouseCursor::PointingHandCursor); } int icon = 0; float height = 14; bool plain = false, strong = false, tab = false; /* tab: the page draws the background */ /* icon: -1 and 1 are arrows */ Justification place = Justification::centred; int bestWidth() const; void paintButton(Graphics&, bool, bool) override; };
 /** a picture that is a button */
 class IconButton : public juce::Button { public: IconButton(const String& title, const char* svg, float width = 1.7f) : Button(title), path_(juce::Drawable::parseSVGPath(svg)), width_(width) { setTitle(title); setMouseCursor(juce::MouseCursor::PointingHandCursor); } bool filled = false; void paintButton(Graphics&, bool, bool) override; private: Path path_; float width_; };
 
@@ -58,8 +62,8 @@ private:
 /** a text box */
 class ScreenEditor : public juce::TextEditor { public: ScreenEditor(); void colours(); };
 
-class Theme : public juce::LookAndFeel_V4 { public: Theme();
+class Theme : public juce::LookAndFeel_V4 { public: Theme(); void colours(); /* again after ink::use */
     juce::Font getPopupMenuFont() override { return font(14.5f); } juce::Font getTextButtonFont(juce::TextButton&, int) override { return font(14); } void drawPopupMenuBackground(Graphics& g, int w, int h) override { g.fillAll(ink::bar); g.setColour(ink::track); g.drawRect(0, 0, w, h); }
-    void drawScrollbar(Graphics&, juce::ScrollBar&, int, int, int, int, bool, int, int, bool, bool) override; int getDefaultScrollbarWidth() override { return 9; } void drawTextEditorOutline(Graphics&, int, int, juce::TextEditor&) override; void fillTextEditorBackground(Graphics&, int, int, juce::TextEditor&) override;
+    void drawScrollbar(Graphics&, juce::ScrollBar&, int, int, int, int, bool, int, int, bool, bool) override; int getDefaultScrollbarWidth() override { return 13; } void drawTextEditorOutline(Graphics&, int, int, juce::TextEditor&) override; void fillTextEditorBackground(Graphics&, int, int, juce::TextEditor&) override;
     void drawTooltip(Graphics&, const String&, int, int) override; Rectangle<int> getTooltipBounds(const String&, Point<int>, Rectangle<int>) override; };
 }

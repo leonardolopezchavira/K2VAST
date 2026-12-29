@@ -1,5 +1,18 @@
 # Changes
 
+## 0.2.0
+
+K2VAST has a light look now, and it is easier to read. Your sounds, your library and the projects of your DAW stay as they are.
+
+- **Light and Dark:** K2VAST opens in the light look. To go back to the dark one, open Settings (the gear at the top right) and click Change at Appearance.
+- Text has three sizes instead of many, and no text is as small as before.
+- Faint text, such as values that are off, has more contrast.
+- On the page of a setup, the controls of each zone are directly below the zone.
+- The hint in the search box of the library stays until you type.
+- Wider scroll bars, and the same tabs on all pages.
+
+You need the ROM files of a K2000 that you own. [Installing K2VAST on a Mac](https://github.com/leonardolopezchavira/K2VAST/blob/main/docs/install.md) says which ones, and how to open K2VAST the first time: it has no Apple developer signature yet, so macOS stops it. Do the same steps again for this version. The known limits of 0.1.0 still apply.
+
 ## 0.1.0
 
 The first release of K2VAST: a software synthesizer that creates, edits and plays Kurzweil K2000 programs, setups and keymaps. For Macs with Apple Silicon and macOS 11 or later, as a standalone app, a VST3 and an Audio Unit.

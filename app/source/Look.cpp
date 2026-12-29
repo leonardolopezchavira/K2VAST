@@ -3,12 +3,20 @@
 
 namespace look {
 using J = Justification;
-const Scheme& screen() { static const Scheme s{ ink::panel, ink::line, ink::text, ink::mut, ink::teal, ink::dark, ink::panel2, ink::text, ink::teal, ink::teal, ink::track, ink::line.withAlpha(.55f) }; return s; }
+namespace ink {
+static const Inks kDark{ 0xff0f1012, 0xff212328, 0xff26282d, 0xff1d1f23, 0xff17181c, 0xff121316, 0xff1f2126, 0xff3a3d45, 0xff4a4d56, 0xff2d3037, 0xffe9eaee, 0xff9da1ab, 0xff8b909c, 0xff101113, 0xff1f4d4b, 0xff3fd0c4, 0xfff05fb5, 0xfff58a4b, 0xfff0c44c, 0xff62cf7a, 0xffa58bff, 0xff141518, 0xffc9ccd2, 0xfff3f4f6, 0xffc3c6cc, 0xff1d1f23, 0xff5d6069, 0xff3a3c43, 0xffe9eaee, 0x00000000, 0xff34363c, 0xff2a2c31, 0xfffafafc, 0x12f4f5f8, 0x8c08090a, 0x59050608 };
+static const Inks kLight{ 0xffc5cbd4, 0xfff4f5f7, 0xffeceef2, 0xffe0e4ea, 0xfff8f9fb, 0xfffafbfc, 0xffdbe0e7, 0xffbcc3cd, 0xffa7afbb, 0xffd7dce4, 0xff1c2028, 0xff474e5a, 0xff5a616d, 0xfff8fafb, 0xffb9dfdb, 0xff086b65, 0xffa81f72, 0xffa34208, 0xff755500, 0xff1c6b33, 0xff5a3dc0, 0xffd0d6de, 0xfffafbfc, 0xff4a515e, 0xff2b303a, 0xfff4f5f7, 0xfffcfcfd, 0xffd5dae2, 0xff1c2028, 0xffa1a9b6, 0xffe6e9ee, 0xffdce0e6, 0xff10131a, 0x14202838, 0x59303844, 0x38303848 };
+Colour back, bar, panel, panel2, well, box, tile, line, track, button, text, mut, dim, dark, chosen, teal, pink, orange, yellow, green, purple, strip, key, bigTop, bigLow, bigMark, knobTop, knobLow, knobMark, knobEdge, offTop, offLow, bright, hover, veil, shadow;
+static bool light_ = false; bool light() { return light_; }
+void use(bool l) { light_ = l; auto& i = l ? kLight : kDark; back = Colour(i.back); bar = Colour(i.bar); panel = Colour(i.panel); panel2 = Colour(i.panel2); well = Colour(i.well); box = Colour(i.box); tile = Colour(i.tile); line = Colour(i.line); track = Colour(i.track); button = Colour(i.button); text = Colour(i.text); mut = Colour(i.mut); dim = Colour(i.dim); dark = Colour(i.dark); chosen = Colour(i.chosen); teal = Colour(i.teal); pink = Colour(i.pink); orange = Colour(i.orange); yellow = Colour(i.yellow); green = Colour(i.green); purple = Colour(i.purple); strip = Colour(i.strip); key = Colour(i.key); bigTop = Colour(i.bigTop); bigLow = Colour(i.bigLow); bigMark = Colour(i.bigMark); knobTop = Colour(i.knobTop); knobLow = Colour(i.knobLow); knobMark = Colour(i.knobMark); knobEdge = Colour(i.knobEdge); offTop = Colour(i.offTop); offLow = Colour(i.offLow); bright = Colour(i.bright); hover = Colour(i.hover); veil = Colour(i.veil); shadow = Colour(i.shadow); }
+static const bool ready_ = (use(true), true);
+}
+Scheme screen() { return { ink::panel, ink::line, ink::text, ink::mut, ink::teal, ink::dark, ink::panel2, ink::text, ink::teal, ink::teal, ink::track, ink::line.withAlpha(.55f) }; }
 
 static juce::Typeface::Ptr face(const char* d, int n) { return juce::Typeface::createSystemTypefaceFor(d, size_t(n)); }
 juce::Font font(float size, Weight w) {
     static const juce::Typeface::Ptr f[] = { face(Resources::RobotoCondensedRegular_ttf, Resources::RobotoCondensedRegular_ttfSize), face(Resources::RobotoCondensedMedium_ttf, Resources::RobotoCondensedMedium_ttfSize), face(Resources::RobotoCondensedSemiBold_ttf, Resources::RobotoCondensedSemiBold_ttfSize) };
-    return juce::Font(juce::FontOptions(f[w])).withPointHeight(size);
+    return juce::Font(juce::FontOptions(f[w])).withPointHeight(size > 24 ? size : size > 15.5f ? 18.f : size > 13.25f ? 14.f : 12.5f);
 }
 float widthOf(const String& s, const juce::Font& f) { return juce::GlyphArrangement::getStringWidth(f, s); }
 void text(Graphics& g, const String& s, Rectangle<float> r, float size, Colour c, J j, Weight w) { if (s.isEmpty() || r.getWidth() < 2) return; g.setFont(font(size, w)); g.setColour(c); g.drawText(s, r, j, true); }
@@ -22,27 +30,28 @@ Point<float> onKnob(Point<float> c, float r, float v) { return c.getPointOnCircu
 void knob(Graphics& g, Point<float> c, float r, float v, float z, Colour col, bool big, bool enabled) {
     juce::PathStrokeType st(1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded); Path t; t.addCentredArc(c.x, c.y, r + 4, r + 4, 0, angle(0), angle(1), true); g.setColour(ink::track); g.strokePath(t, st);
     if (std::abs(v - z) > .004f && enabled) { Path a; a.addCentredArc(c.x, c.y, r + 4, r + 4, 0, angle(juce::jmin(v, z)), angle(juce::jmax(v, z)), true); g.setColour(col); st.setStrokeThickness(2.6f); g.strokePath(a, st); }
-    auto b = Rectangle<float>(2 * r, 2 * r).withCentre(c); g.setColour(juce::Colours::black.withAlpha(.35f)); g.fillEllipse(b.translated(0, 2)); auto top = big ? Colour(0xfff3f4f6) : Colour(0xff5d6069), low = big ? Colour(0xffc3c6cc) : Colour(0xff3a3c43); if (!enabled) { top = Colour(0xff34363c); low = Colour(0xff2a2c31); }
-    g.setGradientFill(juce::ColourGradient(top, 0, b.getY(), low, 0, b.getBottom(), false)); g.fillEllipse(b); g.setColour(!enabled ? ink::dim : big ? ink::panel2 : ink::text); g.drawLine({ onKnob(c, r * .45f, v), onKnob(c, r * .86f, v) }, 2);
+    auto b = Rectangle<float>(2 * r, 2 * r).withCentre(c); g.setColour(ink::shadow); g.fillEllipse(b.translated(0, 2)); auto top = !enabled ? ink::offTop : big ? ink::bigTop : ink::knobTop, low = !enabled ? ink::offLow : big ? ink::bigLow : ink::knobLow;
+    g.setGradientFill(juce::ColourGradient(top, 0, b.getY(), low, 0, b.getBottom(), false)); g.fillEllipse(b); if (!big && !ink::knobEdge.isTransparent()) { g.setColour(ink::knobEdge); g.drawEllipse(b, 1); } g.setColour(!enabled ? ink::dim : big ? ink::bigMark : ink::knobMark); g.drawLine({ onKnob(c, r * .45f, v), onKnob(c, r * .86f, v) }, 2);
 }
 
 int ScreenButton::bestWidth() const { return juce::roundToInt(widthOf(getButtonText(), font(height))) + 24; }
 void ScreenButton::paintButton(Graphics& g, bool over, bool down) {
     auto r = getLocalBounds().toFloat().reduced(.5f); bool on = getToggleState() != down, lit = strong && isEnabled(); float a = isEnabled() ? 1.f : .4f; Colour fg = (lit ? ink::dark : on ? ink::teal : ink::text).withAlpha(a);
+    if (tab) { look::text(g, getButtonText(), r, height, getToggleState() || over ? ink::text : ink::mut, J::centred, Medium); if (hasKeyboardFocus(false)) { g.setColour(ink::teal); g.drawRoundedRectangle(r.reduced(3), 5, 1); } return; }
     if (!plain || on) { g.setColour(lit ? ink::teal : on ? ink::box : ink::button.withAlpha(a)); g.fillRoundedRectangle(r, 6); }
-    if (over && isEnabled()) { g.setColour(juce::Colours::white.withAlpha(.07f)); g.fillRoundedRectangle(r, 6); }
+    if (over && isEnabled()) { g.setColour(ink::hover); g.fillRoundedRectangle(r, 6); }
     if (on || hasKeyboardFocus(false)) { g.setColour(ink::teal.withAlpha(.8f)); g.drawRoundedRectangle(r, 6, 1); }
     if (icon) { Path p; float x = r.getCentreX(), y = r.getCentreY(), d = icon < 0 ? 1.f : -1.f; p.startNewSubPath(x + 2.2f * d, y - 4.5f); p.lineTo(x - 2.2f * d, y); p.lineTo(x + 2.2f * d, y + 4.5f); g.setColour(over ? ink::text : ink::mut); g.strokePath(p, juce::PathStrokeType(1.6f)); return; }
     look::text(g, getButtonText(), r.reduced(plain ? 4.f : 8.f, 0), height, fg, place);
 }
 void IconButton::paintButton(Graphics& g, bool over, bool down) {
-    auto c = (getToggleState() ? ink::teal : over ? juce::Colours::white : ink::text).withAlpha(isEnabled() ? down ? .6f : 1.f : .3f); g.setColour(c); auto b = getLocalBounds().toFloat().getCentre(); auto t = juce::AffineTransform::translation(b.x - 12, b.y - 12); // the pictures are 24 by 24
+    auto c = (getToggleState() ? ink::teal : over ? ink::bright : ink::text).withAlpha(isEnabled() ? down ? .6f : 1.f : .3f); g.setColour(c); auto b = getLocalBounds().toFloat().getCentre(); auto t = juce::AffineTransform::translation(b.x - 12, b.y - 12); // the pictures are 24 by 24
     if (filled || (getToggleState() && path_.isEmpty())) g.fillPath(path_, t); else g.strokePath(path_, juce::PathStrokeType(width_, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), t); if (hasKeyboardFocus(false)) { g.setColour(ink::teal); g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1), 5, 1); }
 }
 
 // ---------------------------------------------------------------- one value
 ScreenEditor::ScreenEditor() { setFont(font(14)); setJustification(J::centred); setIndents(6, 0); setSelectAllWhenFocused(true); colours(); }
-void ScreenEditor::colours() { setColour(backgroundColourId, ink::box); setColour(textColourId, ink::text); setColour(outlineColourId, ink::line); setColour(focusedOutlineColourId, ink::teal); setColour(highlightColourId, ink::chosen); setColour(highlightedTextColourId, ink::text); setColour(juce::CaretComponent::caretColourId, ink::teal); applyColourToAllText(ink::text); }
+void ScreenEditor::colours() { setColour(backgroundColourId, ink::box); setColour(textColourId, ink::text); setColour(outlineColourId, ink::line); setColour(focusedOutlineColourId, ink::teal); setColour(highlightColourId, ink::chosen); setColour(highlightedTextColourId, ink::text); setColour(juce::CaretComponent::caretColourId, ink::teal); applyColourToAllText(ink::text); if (auto t = getTextToShowWhenEmpty(); t.isNotEmpty()) setTextToShowWhenEmpty(t, ink::dim); }
 CellView::CellView(Cell c, Style s) : cell_(std::move(c)), style_(s) { setWantsKeyboardFocus(true); setTitle(cell_.label); setTooltip(cell_.hint); setMouseClickGrabsKeyboardFocus(true); }
 Rectangle<int> CellView::valueArea() const {
     if (round()) { int y = juce::roundToInt(radius() * 2 + 4 + 5 + (style_ == Small ? 13 : 15)); return { 0, y, getWidth(), 17 }; }
@@ -57,13 +66,13 @@ void CellView::paint(Graphics& g) {
     auto chip = [&](Rectangle<float> b, float size) { b = b.reduced(.5f); g.setColour(ink::box); g.fillRoundedRectangle(b, 5); g.setColour(focus ? ink::teal : over_ ? ink::track : ink::line); g.drawRoundedRectangle(b, 5, 1); g.setColour(off || (cell_.toggle && !lit) ? ink::dim : cell_.colour || lit ? col : ink::text); g.setFont(font(size)); g.drawFittedText(val, b.reduced(4, 0).toNearestInt(), J::centred, 1, .75f); };
     if (round()) {
         float rad = radius(); Point<float> c(r.getCentreX(), rad + 6); bool on = isEnabled();
-        if (cell_.number()) { float n = hi > lo ? float(v - lo) / float(hi - lo) : 0, z = lo < 0 && hi > 0 ? float(-lo) / float(hi - lo) : 0; if (over_ || focus) { g.setColour(juce::Colours::white.withAlpha(focus ? .1f : .05f)); g.fillEllipse(Rectangle<float>(2 * rad + 14, 2 * rad + 14).withCentre(c)); } knob(g, c, rad, n, z, col, style_ == Big, on);
+        if (cell_.number()) { float n = hi > lo ? float(v - lo) / float(hi - lo) : 0, z = lo < 0 && hi > 0 ? float(-lo) / float(hi - lo) : 0; if (over_ || focus) { g.setColour(ink::hover.withMultipliedAlpha(focus ? 1.4f : .8f)); g.fillEllipse(Rectangle<float>(2 * rad + 14, 2 * rad + 14).withCentre(c)); } knob(g, c, rad, n, z, col, style_ == Big, on);
             text(g, cell_.brief, { 0, rad * 2 + 8, r.getWidth(), 16 }, style_ == Small ? 12.f : 13.f, on ? ink::text : ink::dim, J::centred); text(g, val, va.toFloat(), 12, v != (lo < 0 && hi > 0 ? 0 : lo) && on ? col : ink::mut, J::centred); }
         else { chip(Rectangle<float>(r.getWidth() - 8, 24).withCentre(c), 13); text(g, cell_.brief, { 0, rad * 2 + 8, r.getWidth(), 16 }, 13, ink::text, J::centred); }
         return;
     }
     if (style_ == Mini) {
-        if (over_ || focus) { g.setColour(juce::Colours::white.withAlpha(focus ? .1f : .05f)); g.fillRoundedRectangle(r, 3); } float lw = widthOf(cell_.brief, font(12.5f)) + 6; text(g, cell_.brief, r.reduced(3, 0), 12.5f, ink::mut);
+        if (over_ || focus) { g.setColour(ink::hover.withMultipliedAlpha(focus ? 1.4f : .8f)); g.fillRoundedRectangle(r, 3); } float lw = widthOf(cell_.brief, font(12.5f)) + 6; text(g, cell_.brief, r.reduced(3, 0), 12.5f, ink::mut);
         g.setFont(font(12.5f)); g.setColour(off || (cell_.toggle && !lit) || (cell_.number() && v == 0) ? ink::dim : cell_.colour || lit ? col : ink::text); g.drawFittedText(val, r.withLeft(juce::jmin(lw, r.getWidth() * .6f)).withTrimmedRight(3).toNearestInt(), J::centredRight, 1, .75f); g.setColour(ink::line.withAlpha(.6f)); g.fillRect(0.f, r.getBottom() - 1, r.getWidth(), 1.f); return;
     }
     if (style_ == Chip) { if (va.getY() >= 12) text(g, cell_.brief, r.withHeight(float(va.getY())), 11.5f, ink::mut, J::centred); chip(va.toFloat(), 12.5f); return; }
@@ -114,13 +123,14 @@ std::unique_ptr<juce::AccessibilityHandler> CellView::createAccessibilityHandler
     return std::make_unique<juce::AccessibilityHandler>(*this, cell_.number() ? juce::AccessibilityRole::slider : juce::AccessibilityRole::button, std::move(a), juce::AccessibilityHandler::Interfaces(std::make_unique<Value>(*this)));
 }
 
-Theme::Theme() {
-    setDefaultSansSerifTypeface(font(14).getTypefacePtr());
-    setColour(juce::PopupMenu::backgroundColourId, ink::bar); setColour(juce::PopupMenu::textColourId, ink::text); setColour(juce::PopupMenu::headerTextColourId, ink::mut); setColour(juce::PopupMenu::highlightedBackgroundColourId, ink::chosen); setColour(juce::PopupMenu::highlightedTextColourId, juce::Colours::white); setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+Theme::Theme() { setDefaultSansSerifTypeface(font(14).getTypefacePtr()); colours(); }
+void Theme::colours() {
+    setColourScheme(ink::light() ? getLightColourScheme() : getDarkColourScheme());
+    setColour(juce::PopupMenu::backgroundColourId, ink::bar); setColour(juce::PopupMenu::textColourId, ink::text); setColour(juce::PopupMenu::headerTextColourId, ink::mut); setColour(juce::PopupMenu::highlightedBackgroundColourId, ink::chosen); setColour(juce::PopupMenu::highlightedTextColourId, ink::text); setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
 }
-void Theme::drawScrollbar(Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool vertical, int start, int size, bool over, bool) { g.setColour(ink::track.withAlpha(over ? 1.f : .7f)); g.fillRoundedRectangle((vertical ? Rectangle<int>(x + 2, start, w - 4, size) : Rectangle<int>(start, y + 2, size, h - 4)).toFloat(), 2.5f); }
+void Theme::drawScrollbar(Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool vertical, int start, int size, bool over, bool) { g.setColour(ink::track.withAlpha(over ? 1.f : .7f)); g.fillRoundedRectangle((vertical ? Rectangle<int>(x + 2, start, w - 4, size) : Rectangle<int>(start, y + 2, size, h - 4)).toFloat(), 4); }
 void Theme::fillTextEditorBackground(Graphics& g, int w, int h, juce::TextEditor& e) { g.setColour(e.findColour(juce::TextEditor::backgroundColourId)); g.fillRoundedRectangle(0, 0, float(w), float(h), 6); }
-void Theme::drawTextEditorOutline(Graphics& g, int w, int h, juce::TextEditor& e) { g.setColour(e.hasKeyboardFocus(true) ? ink::teal : ink::line); g.drawRoundedRectangle(.5f, .5f, float(w) - 1, float(h) - 1, 6, 1); }
+void Theme::drawTextEditorOutline(Graphics& g, int w, int h, juce::TextEditor& e) { g.setColour(e.hasKeyboardFocus(true) ? ink::teal : ink::line); g.drawRoundedRectangle(.5f, .5f, float(w) - 1, float(h) - 1, 6, 1); if (e.hasKeyboardFocus(true) && e.isEmpty() && e.getTextToShowWhenEmpty().isNotEmpty()) text(g, e.getTextToShowWhenEmpty(), { 14, 0, float(w) - 20, float(h) }, 14, ink::dim); }
 Rectangle<int> Theme::getTooltipBounds(const String& t, Point<int> p, Rectangle<int> all) { juce::AttributedString a; a.append(t, font(13)); juce::TextLayout l; l.createLayout(a, 300); return Rectangle<int>(p.x + 12, p.y + 16, int(l.getWidth()) + 18, int(l.getHeight()) + 12).constrainedWithin(all); }
 void Theme::drawTooltip(Graphics& g, const String& t, int w, int h) { g.fillAll(ink::bar); g.setColour(ink::track); g.drawRect(0, 0, w, h); juce::AttributedString a; a.append(t, font(13), ink::text); juce::TextLayout l; l.createLayout(a, float(w - 16)); l.draw(g, Rectangle<float>(9, 6, float(w - 16), float(h - 8))); }
 }

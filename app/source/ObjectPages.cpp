@@ -10,15 +10,15 @@ namespace ui {
 using namespace kv; using J = Justification; using look::text; using look::screen;
 namespace {
 String u8(const std::string& s) { return String::fromUTF8(s.c_str()); }
-Colour shade(int i, bool on) { auto& s = screen(); return on ? s.on : i % 2 ? s.track.withAlpha(.55f) : s.track.withAlpha(.25f); }
+Colour shade(int i, bool on) { auto s = screen(); return on ? s.on : i % 2 ? s.track.withAlpha(.55f) : s.track.withAlpha(.25f); }
 /** key ranges above a small keyboard. The numbers are keys from 0 (C0) to 127, or notes. */
 class Strip : public Component {
 public:
     struct Zone { int lo, hi; String name; bool on; }; std::function<std::vector<Zone>()> zones; std::function<void(int row, int key)> pick; std::function<void(int row, int lo, int hi)> resize; int first = 0, rows = 1;
     void paint(Graphics& g) override {
-        auto& s = screen(); auto r = area(); auto z = zones(); float rh = r.getHeight() / float(rows); g.setColour(s.line); g.drawRect(r, 1);
+        auto s = screen(); auto r = area(); auto z = zones(); float rh = r.getHeight() / float(rows); g.setColour(s.line); g.drawRect(r, 1);
         for (size_t i = 0; i < z.size(); ++i) { int row = rows > 1 ? int(i) : 0; Rectangle<float> b = Rectangle<float>::leftTopRightBottom(x(z[i].lo), r.getY() + rh * float(row), x(z[i].hi + 1), r.getY() + rh * float(row + 1)); if (z[i].hi < z[i].lo) continue; g.setColour(shade(int(i), z[i].on)); g.fillRect(b); g.setColour(s.line); g.drawRect(b, 1); if (b.getWidth() > 34) text(g, z[i].name, b.reduced(5, 2), 12, z[i].on ? s.onText : s.text, J::centred); }
-        auto k = getLocalBounds().toFloat().removeFromBottom(26); g.setColour(Colour(0xffc9ccd2)); g.fillRect(k); g.setColour(look::ink::back); for (int n = 0; n < 128; ++n) { int c = n % 12; if (c == 1 || c == 3 || c == 6 || c == 8 || c == 10) g.fillRect(x(n), k.getY(), jmax(1.f, x(n + 1) - x(n) - .5f), 14.f); else if (c == 0 || c == 5) g.fillRect(x(n), k.getY(), 1.f, k.getHeight()); if (c == 0) text(g, u8(noteName(n + first)), { x(n) + 3, k.getY() + 13, 40, 12 }, 9, look::ink::back); }
+        auto k = getLocalBounds().toFloat().removeFromBottom(26); g.setColour(look::ink::key); g.fillRect(k); const Colour black = look::ink::light() ? look::ink::bigLow : look::ink::back; g.setColour(black); for (int n = 0; n < 128; ++n) { int c = n % 12; if (c == 1 || c == 3 || c == 6 || c == 8 || c == 10) g.fillRect(x(n), k.getY(), jmax(1.f, x(n + 1) - x(n) - .5f), 14.f); else if (c == 0 || c == 5) g.fillRect(x(n), k.getY(), 1.f, k.getHeight()); if (c == 0) text(g, u8(noteName(n + first)), { x(n) + 3, k.getY() + 13, 40, 12 }, 9, black); }
     }
     void mouseMove(const MouseEvent& e) override { setMouseCursor(resize && edge(e.position).first >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor); }
     void mouseDown(const MouseEvent& e) override { held_ = resize ? edge(e.position) : std::pair{ -1, 0 }; auto z = zones(); if (held_.first >= 0) start_ = z[size_t(held_.first)]; int row = rowAt(e.position), k = key(e.position.x); if (pick && held_.first < 0) pick(row, k); }
@@ -82,7 +82,7 @@ public:
         strip->pick = [&s](int row, int) { s.zone = row; s.refresh(); }; strip->resize = [&s, get](int z, int lo, int hi) { s.zone = z; if (auto q = get()) s.session().edit(st::setKeys(q, z, lo, hi), "Key Range", "zkeys"); }; stack(std::move(strip), [](int) { return 126; });
         std::vector<Cards::Card> v; auto q = get(); for (int z = 0; z < 3; ++z) { std::vector<Cell> c; for (auto& f : st::fields()) if (!f.all) { bool rest = std::string("program channel mode low high transpose volume").find(f.id) == std::string::npos; if (!rest) { auto x = s.cells.setup(z, f); x.wide = f.id == "program"; c.push_back(std::move(x)); } } v.push_back({ "Zone " + String(z + 1), std::move(c) }); }
         for (int z = 0; z < 3; ++z) { std::vector<Cell> c; for (auto& f : st::fields()) if (!f.all && std::string("program channel mode low high transpose volume").find(f.id) == std::string::npos) c.push_back(s.cells.setup(z, f)); v.push_back({ "Zone " + String(z + 1) + " controls", std::move(c) }); }
-        auto c = cardsOf(s, v, 320); auto* c2 = c.get(); stack(std::move(c), [c2](int w) { return c2->heightFor(w); }); std::vector<Cell> e; for (auto& f : st::fields()) if (f.all) e.push_back(s.cells.setup(0, f)); auto d = cardsOf(s, { { "Effect of the setup", e } }, 500); auto* d2 = d.get(); stack(std::move(d), [d2](int w) { return d2->heightFor(jmin(w, 640)); });
+        auto c = cardsOf(s, v, 400); auto* c2 = c.get(); stack(std::move(c), [c2](int w) { return c2->heightFor(w); }); std::vector<Cell> e; for (auto& f : st::fields()) if (f.all) e.push_back(s.cells.setup(0, f)); auto d = cardsOf(s, { { "Effect of the setup", e } }, 500); auto* d2 = d.get(); stack(std::move(d), [d2](int w) { return d2->heightFor(jmin(w, 640)); });
         stack(std::make_unique<Buttons>(effectButtons(s, q->data[2], [&s](int n) { if (auto x = as<Setup>(s.object())) { Bytes d2 = x->data; d2[2] = uint8_t(n); s.session().edit(x->withData(d2), "New Effect", "newfx"); } })), [](int) { return 28; });
         std::vector<Buttons::Item> b; for (int z = 0; z < 3; ++z) { int h = makeHash(q->programID(z), Program_); b.push_back({ "Edit Program of Zone " + String(z + 1), [&s, h] { s.session().enter(h); }, false, st::isLocal(*q, z) && s.session().get()->at(h) != nullptr }); }
         String note; for (auto& x : st::conflicts(*q)) note = "Zones " + String(x.first + 1) + " and " + String(x.second + 1) + " have one channel, so only one program plays."; stack(std::make_unique<Buttons>(std::move(b), note), [](int) { return 28; });
@@ -98,7 +98,7 @@ public:
     bool snap = true; bool select = false; std::function<void()> selected; // select: a drag chooses the range of a function
     int frameAt(float p) const { return roundToInt(from_ + (p - big().getX()) / big().getWidth() * (to_ - from_)); }
     void paint(Graphics& g) override {
-        auto& c = screen(); auto v = view(); if (!v) return; if (to_ <= from_) { from_ = 0; to_ = v->frames; } auto r = big(), o = small(); g.setColour(c.grid); g.fillRect(r.withHeight(1).withCentre(r.getCentre())); if (v->loops()) { g.setColour(c.track.withAlpha(.45f)); g.fillRect(Rectangle<float>::leftTopRightBottom(jmax(r.getX(), x(v->loop)), r.getY(), jmin(r.getRight(), x(v->end + 1)), r.getBottom())); }
+        auto c = screen(); auto v = view(); if (!v) return; if (to_ <= from_) { from_ = 0; to_ = v->frames; } auto r = big(), o = small(); g.setColour(c.grid); g.fillRect(r.withHeight(1).withCentre(r.getCentre())); if (v->loops()) { g.setColour(c.track.withAlpha(.45f)); g.fillRect(Rectangle<float>::leftTopRightBottom(jmax(r.getX(), x(v->loop)), r.getY(), jmin(r.getRight(), x(v->end + 1)), r.getBottom())); }
         size_t n = v->channels.size(); for (size_t i = 0; i < n; ++i) draw(g, v->channels[i], r.withHeight(r.getHeight() / float(n)).translated(0, float(i) * r.getHeight() / float(n)), from_, to_); g.setColour(c.line); g.drawRect(r, 1); draw(g, v->channels[0], o, 0, v->frames); g.drawRect(o, 1); float ax = o.getX() + o.getWidth() * float(from_ / v->frames), bx = o.getX() + o.getWidth() * float(to_ / v->frames); g.setColour(c.track.withAlpha(.4f)); g.fillRect(Rectangle<float>::leftTopRightBottom(ax, o.getY(), jmax(ax + 2, bx), o.getBottom())); g.setColour(c.line); g.drawRect(Rectangle<float>::leftTopRightBottom(ax, o.getY(), jmax(ax + 2, bx), o.getBottom()), 2);
         if (select) { auto& q = s_.process; auto b = Rectangle<float>::leftTopRightBottom(jlimit(r.getX(), r.getRight(), x(q.from)), r.getY(), jlimit(r.getX(), r.getRight(), x(q.to + 1)), r.getBottom()); g.setColour(c.on.withAlpha(.22f)); g.fillRect(b); g.setColour(c.on); g.drawRect(b.withWidth(jmax(2.f, b.getWidth())), 2); }
         for (int i = 0; i < 4 && !select; ++i) { auto p = place(*v, i); if (p < r.getX() - 1 || p > r.getRight() + 1) continue; g.setColour(c.text); g.fillRect(p - .75f, r.getY(), 1.5f, r.getHeight()); auto b = flag(i, p); g.fillRect(b); text(g, names()[i], b, 14, c.bg, J::centred); }
@@ -119,7 +119,7 @@ private:
     Screen& s_; double from_ = 0, to_ = 0; int held_ = -1, anchor_ = 0; float last_ = 0;
 };
 /** the end of the loop next to its start, so that a click in the joint can be seen */
-class Joint : public Component { public: explicit Joint(Wave& w) : w_(w) {} void paint(Graphics& g) override { auto& c = screen(); auto r = getLocalBounds().toFloat(); g.setColour(c.line); g.drawRect(r, 1); g.setColour(c.head); g.fillRect(r.withHeight(28)); text(g, "LOOP JOINT", r.withHeight(28).reduced(12, 0), 14, c.headText); auto v = w_.view(); if (!v) return; r = r.withTrimmedTop(28).reduced(12, 10); if (!v->loops()) { text(g, "The sample plays to its end one time.", r.withHeight(20), 14, c.mut); return; }
+class Joint : public Component { public: explicit Joint(Wave& w) : w_(w) {} void paint(Graphics& g) override { auto c = screen(); auto r = getLocalBounds().toFloat(); g.setColour(c.line); g.drawRect(r, 1); g.setColour(c.head); g.fillRect(r.withHeight(28)); text(g, "LOOP JOINT", r.withHeight(28).reduced(12, 0), 14, c.headText); auto v = w_.view(); if (!v) return; r = r.withTrimmedTop(28).reduced(12, 10); if (!v->loops()) { text(g, "The sample plays to its end one time.", r.withHeight(20), 14, c.mut); return; }
         auto t = r.removeFromBottom(18); text(g, "End", t, 14, c.mut); text(g, "Loop start", t, 14, c.mut, J::centredRight); text(g, String((v->end - v->loop + 1) * 1000. / v->rate, 1) + "ms", t, 14, c.mut, J::centred); auto& d = v->channels[0]; const int n = 200; Path p; for (int i = -n; i < n; ++i) { int at = i < 0 ? v->end + 1 + i : v->loop + i; if (at < 0 || at >= d.frames()) continue; float x = r.getX() + r.getWidth() * float(i + n) / (2 * n), y = r.getCentreY() - float(d.at(at)) / 32768 * r.getHeight() / 2; if (p.isEmpty()) p.startNewSubPath(x, y); else p.lineTo(x, y); } g.setColour(c.track); g.fillRect(r.getCentreX(), r.getY(), 1.f, r.getHeight()); g.setColour(c.c1); g.strokePath(p, PathStrokeType(1.5f)); } private: Wave& w_; };
 class SamplePage : public Stack {
 public:
@@ -206,13 +206,13 @@ public:
             Cell c = f.list() ? choice(id, u8(f.label), read, [show, f] { std::vector<Option> l; for (int i = 0; i <= effect::maximum(f); ++i) l.push_back({ i, show(i), "", false }); return l; }, write, show, false) : number(id, u8(f.label), read, 0, effect::maximum(f), write, show, [get, f](const String& t) -> std::optional<int> { auto q = get(); if (!q) return {}; return effect::parse(*q, f, t.toStdString()); });
             if (v.back().title != u8(f.group)) v.push_back({ u8(f.group), {} }); v.back().cells.push_back(std::move(c));
         }
-        auto c = cardsOf(s, v, 320); auto* c2 = c.get(); stack(std::move(c), [c2](int w) { return c2->heightFor(w); });
+        auto c = cardsOf(s, v, 400); auto* c2 = c.get(); stack(std::move(c), [c2](int w) { return c2->heightFor(w); });
         if (type == 1) stack(std::make_unique<Buttons>(std::vector<Buttons::Item>{}, "This type does not change the sound."), [](int) { return 28; });
         else if (s.session().get()->path.size() < 2) stack(std::make_unique<Buttons>(std::vector<Buttons::Item>{}, "The keyboard plays a simple sound with half of this effect. Wet/dry is a value of each program."), [](int) { return 28; });
     }
 };
 // ---------------------------------------------------------------- for every object
-class Heading : public Component { public: explicit Heading(String t) : t_(std::move(t)) {} void paint(Graphics& g) override { auto& s = screen(); g.setColour(s.head); g.fillRect(getLocalBounds()); text(g, t_.toUpperCase(), getLocalBounds().toFloat().reduced(12, 0), 14, s.headText); } private: String t_; };
+class Heading : public Component { public: explicit Heading(String t) : t_(std::move(t)) {} void paint(Graphics& g) override { auto s = screen(); g.setColour(s.head); g.fillRect(getLocalBounds()); text(g, t_.toUpperCase(), getLocalBounds().toFloat().reduced(12, 0), 14, s.headText); } private: String t_; };
 class ActionsPage : public Stack {
 public:
     explicit ActionsPage(Screen& s) : Stack(s) {
@@ -233,9 +233,9 @@ public:
     ~NotesPage() override { keep(); }
     int heightFor(int) override { return 420; }
     void resized() override { auto r = getLocalBounds().withTrimmedTop(34); int x = 0; auto t = r.removeFromTop(28); for (auto& b : list_) { int w = b->bestWidth() + 6; b->setBounds(x, t.getY(), w, 28); x += w + 6; } r.removeFromTop(8); auto a = r.removeFromTop(28); tag_.setBounds(a.removeFromLeft(220)); a.removeFromLeft(6); add_.setBounds(a.removeFromLeft(90)); r.removeFromTop(44); note_.setBounds(r.withHeight(jmin(240, r.getHeight()))); }
-    void paint(Graphics& g) override { auto& s = screen_(); for (auto [y, t] : { std::pair{ 0, "TAGS" }, { 108, "NOTE" } }) { g.setColour(s.head); g.fillRect(0, y, getWidth(), 26); text(g, t, { 12, float(y), 200, 26 }, 14, s.headText); } if (list_.empty()) text(g, "No tags yet. The library search also finds tags.", { 0, 34, float(getWidth()), 28 }, 14, s.mut); }
+    void paint(Graphics& g) override { auto s = screen_(); for (auto [y, t] : { std::pair{ 0, "TAGS" }, { 108, "NOTE" } }) { g.setColour(s.head); g.fillRect(0, y, getWidth(), 26); text(g, t, { 12, float(y), 200, 26 }, 14, s.headText); } if (list_.empty()) text(g, "No tags yet. The library search also finds tags.", { 0, 34, float(getWidth()), 28 }, 14, s.mut); }
 private:
-    static const look::Scheme& screen_() { return look::screen(); }
+    static look::Scheme screen_() { return look::screen(); }
     void keep() { mark_.note = note_.getText().toStdString(); auto now = screen.p.library().mark(ref_); if (now.note != mark_.note || now.tags != mark_.tags) { mark_.favorite = now.favorite; try { screen.p.library().setMark(ref_, mark_); if (screen.action) screen.action("marks"); } catch (const std::exception&) {} } }
     void tags() { list_.clear(); for (auto& t : mark_.tags) { auto b = std::make_unique<ScreenButton>(u8(t) + " x"); b->setTooltip("Remove this tag"); b->onClick = [this, t] { mark_.tags.erase(std::remove(mark_.tags.begin(), mark_.tags.end(), t), mark_.tags.end()); keep(); screen.later([safe = SafePointer<NotesPage>(this)] { if (safe) safe->tags(); }); }; addAndMakeVisible(*b); list_.push_back(std::move(b)); } resized(); repaint(); }
     library::Ref ref_; library::Mark mark_; look::ScreenEditor note_, tag_; ScreenButton add_{ "Add Tag" }; std::vector<std::unique_ptr<ScreenButton>> list_;

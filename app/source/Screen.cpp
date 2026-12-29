@@ -108,11 +108,11 @@ void Picker::layout() {
 Rectangle<int> Picker::box() const { return Rectangle<int>(jmin(1040, getWidth() - 40), jmin(660, getHeight() - 24, tall_)).withCentre(getLocalBounds().getCentre()); }
 /** once at full height to see how much the list needs, then as tall as that */
 void Picker::resized() { auto lay = [this] { auto r = box(); auto top = r.removeFromTop(48).reduced(14, 9); cancel_.setBounds(top.removeFromRight(84)); top.removeFromRight(10); if (search_.isVisible()) search_.setBounds(top.removeFromRight(280)); view_.setBounds(r.reduced(14, 4).withTrimmedBottom(10)); layout(); }; tall_ = 660; lay(); if (used_ + 66 < tall_) { tall_ = jmax(160, used_ + 66); lay(); } }
-void Picker::paint(Graphics& g) { g.fillAll(Colours::black.withAlpha(.55f)); auto r = box().toFloat(); look::panel(g, r, look::ink::bar, 8); g.setColour(look::ink::track); g.drawRoundedRectangle(r, 8, 1); text(g, title_, r.withHeight(48).reduced(18, 0), 17, look::ink::text, J::centredLeft, look::Medium); }
+void Picker::paint(Graphics& g) { g.fillAll(look::ink::veil); auto r = box().toFloat(); look::panel(g, r, look::ink::bar, 8); g.setColour(look::ink::track); g.drawRoundedRectangle(r, 8, 1); text(g, title_, r.withHeight(48).reduced(18, 0), 17, look::ink::text, J::centredLeft, look::Medium); }
 void Picker::List::paint(Graphics& g) {
     namespace ink = look::ink; auto clip = g.getClipBounds();
     for (size_t i = 0; i < o.rows_.size(); ++i) { auto& r = o.rows_[i]; if (!clip.intersects(r.area)) continue; if (r.option < 0) { text(g, r.head.toUpperCase(), r.area.toFloat(), 12, ink::mut, J::centredLeft, look::Bold); continue; }
-        auto& x = o.all_[size_t(r.option)]; bool on = x.value == o.now_, over = int(i) == o.over_; look::panel(g, r.area.toFloat(), on ? ink::chosen : over ? ink::track : ink::button); auto fg = ink::text;
+        auto& x = o.all_[size_t(r.option)]; bool on = x.value == o.now_, over = int(i) == o.over_; look::panel(g, r.area.toFloat(), on ? ink::chosen : ink::button); if (over && !on) look::panel(g, r.area.toFloat(), ink::hover); auto fg = ink::text;
         if (x.diagram) { text(g, x.name, r.area.withHeight(20).reduced(8, 0).toFloat(), 13, fg); drawAlgorithm(g, r.area.withTrimmedTop(20).reduced(8, 5).toFloat(), x.value, ink::teal); } else text(g, x.name, r.area.reduced(9, 0).toFloat(), 14, fg); }
 }
 int Picker::at(Point<int> p) const { for (size_t i = 0; i < rows_.size(); ++i) if (rows_[i].option >= 0 && rows_[i].area.contains(p)) return int(i); return -1; }
@@ -124,7 +124,7 @@ bool Picker::keyPressed(const KeyPress& k) { if (k == KeyPress::escapeKey) { clo
 Screen::Screen(K2VastProcessor& x) : p(x), cells(x) { setWantsKeyboardFocus(true); addAndMakeVisible(view_); view_.setWantsKeyboardFocus(false); }
 static bool editable(const ObjectPtr& o) { if (auto q = as<Program>(o)) return prog::whyNotEditable(*q).empty(); if (auto k = as<Keymap>(o)) return kv::keymap::whyNotEditable(*k).empty(); if (auto s = as<Setup>(o)) return kv::setup::whyNotEditable(*s).empty(); if (auto b = as<QuickBank>(o)) return b->known(); if (o && o->type() == Effect_) return kv::effect::whyNotEditable(*o).empty(); return as<Sample>(o) != nullptr; }
 String Screen::signature() {
-    auto o = object(); String s = "/" + tab + "/"; if (!o) return s + "none"; s << o->hash << "/" << int(session().compare()) << "/" << session().ref().hash << String::fromUTF8(session().ref().bank.c_str());
+    auto o = object(); String s = "/" + tab + (look::ink::light() ? "/light/" : "/"); if (!o) return s + "none"; s << o->hash << "/" << int(session().compare()) << "/" << session().ref().hash << String::fromUTF8(session().ref().bank.c_str());
     if (auto q = as<Program>(o); q && editable(o)) {
         s << "/" << prog::get(*q, prog::Global, prog::field("effect", "effect")) << "/" << q->layers() << "/" << layer << "/" << section << "/"; if (tab == "Actions" || tab == "Notes") return s; auto f = [&](int l, const prog::Field& x) { return prog::get(*q, l, x); };
         s << f(layer, prog::algorithmField()) << "/"; for (auto& b : prog::blocks(*q, layer)) s << b.code << ","; s << f(layer, prog::field("keymap", "stereo")) << f(prog::Global, prog::field("common", "globals")) << f(layer, prog::ampModeField());
@@ -140,7 +140,7 @@ void Screen::buildTabs() {
     StringArray names; auto o = object(); if (o) { if (as<Program>(o) && editable(o)) names = { "Editor" }; else if (editable(o)) { names = { as<Keymap>(o) ? "Key Ranges" : as<Setup>(o) ? "Zones" : o->type() == Effect_ ? "Parameters" : o->type() == QABank_ ? "Entries" : "Sample" }; if (as<Sample>(o)) names.add("Process"); } else names = { "Overview" }; names.add("Actions"); names.add("Notes"); }
     if (!names.contains(tab) && !names.isEmpty()) tab = names[0];
     bool same = names.size() == int(tabs_.size()); for (int i = 0; same && i < names.size(); ++i) same = tabs_[size_t(i)]->getButtonText() == names[i];
-    if (!same) { tabs_.clear(); for (auto& n : names) { auto b = std::make_unique<ScreenButton>(n); b->onClick = [this, n] { openTab(n); }; b->plain = true; b->height = 14.5f; addAndMakeVisible(*b); tabs_.push_back(std::move(b)); } resized(); }
+    if (!same) { tabs_.clear(); for (auto& n : names) { auto b = std::make_unique<ScreenButton>(n); b->onClick = [this, n] { openTab(n); }; b->tab = true; b->height = 14; addAndMakeVisible(*b); tabs_.push_back(std::move(b)); } resized(); }
     for (auto& b : tabs_) b->setToggleState(b->getButtonText() == tab, dontSendNotification);
 }
 void Screen::refresh(bool force) {
