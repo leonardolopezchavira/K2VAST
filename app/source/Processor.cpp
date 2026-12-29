@@ -35,6 +35,7 @@ void SharedLibrary::addRomSounds(const juce::File& roms, const juce::File& cache
     adding_ = true; sendChangeMessage(); rom_ = std::thread([this, r = pathOf(roms), c = pathOf(cache)] {
         try {
             player::romBanks(r, c, [&](const std::string& name, const kv::Objects& o) {
+                if (library.bank(library::RomFolder + "/" + name + ".krz")) return; // from an older K2VAST
                 auto file = c / library::fs::u8path(name + ".krz"); library::writeFileBytes(file, kv::writeFile(o, false)); library.importFile(file, library::RomFolder);
                 std::error_code e; library::fs::remove(file, e); sendChangeMessage(); });
         } catch (const std::exception& e) { DBG(e.what()); juce::ignoreUnused(e); }
@@ -89,7 +90,7 @@ void K2VastProcessor::handleAsyncUpdate() { takePending(); int w = what_.exchang
 #if !K2VAST_TESTS
     // once for each library. A user who deletes these banks does not get them again.
     if (auto s = host_.status().state; (s == player::Host::State::Ready || s == player::Host::State::Loading) && shared_->ready() && !shared_->addingRomSounds()) {
-        auto f = libraryFolder().getFullPathName(); if (settings().getValue("romSoundsIn") != f) { settings().setValue("romSoundsIn", f); shared_->addRomSounds(romFolder(), settings_->folder); } }
+        auto f = libraryFolder().getFullPathName() + " 2"; /* 2: with the effects */ if (settings().getValue("romSoundsIn") != f) { settings().setValue("romSoundsIn", f); shared_->addRomSounds(romFolder(), settings_->folder); } }
 #endif
     if (w && windowUpdate) windowUpdate(w); }
 void K2VastProcessor::Watch::timerCallback() {

@@ -48,9 +48,10 @@ void romBanks(const fs::path& folder, const fs::path& cache, const std::function
         if (first.empty()) first = all;
         for (auto& [h, o] : all) if (hashType(h) == Program_ || hashType(h) == Setup_) { out[h] = o; own(*o); }
         auto n = names.find(v); bank(n == names.end() ? v : n->second, out);
-        Objects k; for (auto& [h, o] : all) if (hashType(h) == Keymap_ || (playing && hashType(h) == Effect_)) {
+        Objects k; for (auto& [h, o] : all) if (hashType(h) == Keymap_) {
             k[h] = o; if (!playing) for (int d : uses(*o)) if (auto i = all.find(d); i != all.end()) if (auto w = first.find(d); w == first.end() || w->second->body() != i->second->body()) k[d] = i->second; }
-        bank(playing ? "K2000 Keymaps" : (n == names.end() ? v : n->second) + " Keymaps", k); playing = false;
+        bank(playing ? "K2000 Keymaps" : (n == names.end() ? v : n->second) + " Keymaps", k);
+        Objects fx; for (auto& [h, o] : all) if (hashType(h) == Effect_) fx[h] = o; bank(playing ? "K2000 Effects" : (n == names.end() ? v : n->second) + " Effects", fx); playing = false;
     }
 }
 Host::Host(fs::path cache, Maker maker) : cache_(std::move(cache)), maker_(maker ? std::move(maker) : makeOriginal) { status_.text = "Choose the folder with your K2000 ROM files."; thread_ = std::thread([this] { run(); }); }

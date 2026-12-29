@@ -11,7 +11,7 @@
 namespace kv::library {
 namespace fs = std::filesystem;
 /** the folder of the banks with the sounds of the user's ROMs. They stay as they are: a changed sound is saved in another bank. */
-inline const std::string RomFolder = "K2000 ROMs", RomKeymaps = RomFolder + "/K2000 Keymaps.krz";
+inline const std::string RomFolder = "K2000 ROMs", RomKeymaps = RomFolder + "/K2000 Keymaps.krz", RomEffects = RomFolder + "/K2000 Effects.krz";
 inline bool isRomBank(const std::string& path) { return path.rfind(RomFolder + "/", 0) == 0; }
 /** what an object needs: only built-in sounds, its own samples, an optional sound ROM, or something that is not in its bank.
     Other: it is for a K2500 or K2600 */

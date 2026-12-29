@@ -249,7 +249,7 @@ std::unique_ptr<Page> effectPage(Screen& s) { return std::make_unique<EffectPage
 std::vector<Buttons::Item> effectButtons(Screen& s, int stored, std::function<void(int)> use) {
     std::vector<Buttons::Item> b; int h = prog::effectHash(stored); auto& se = s.session(); auto add = [&s, use](ObjectPtr o) { auto& ss = s.session(); try { int own = ss.freeHash(Effect_); ss.edit(o->withHash(own), "New Effect", "newfx"); use(own & 255); ss.enter(own); } catch (const std::exception& e) { s.say(u8(e.what())); } };
     if (stored && se.get()->at(h)) b.push_back({ "Edit This Effect", [&s, h] { s.session().enter(h); } });
-    else { library::Ref r{ library::RomKeymaps, h }; b.push_back({ "Edit a Copy", [&s, r, add] { if (auto o = s.p.library().objects(r.bank); o.count(r.hash)) add(o.at(r.hash)); }, false, stored && bool(s.p.library().entry(r)), "The built-in effects cannot be changed, so this makes a copy in this bank." }); }
+    else { library::Ref r{ library::RomEffects, h }; b.push_back({ "Edit a Copy", [&s, r, add] { if (auto o = s.p.library().objects(r.bank); o.count(r.hash)) add(o.at(r.hash)); }, false, stored && bool(s.p.library().entry(r)), "The built-in effects cannot be changed, so this makes a copy in this bank." }); }
     b.push_back({ "New Effect", [add] { add(effect::newEffect(prog::effectHash(48), "New Effect")); } }); return b;
 }
 std::unique_ptr<Page> actionsPage(Screen& s) { return std::make_unique<ActionsPage>(s); } std::unique_ptr<Page> notesPage(Screen& s) { return std::make_unique<NotesPage>(s); }

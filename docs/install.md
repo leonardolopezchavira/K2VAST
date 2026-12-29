@@ -12,7 +12,7 @@ You need a Mac with Apple Silicon, macOS 11 or later, and the ROM files of your 
 
 3. Open K2VAST. If K2000 Reborn or KurzFiler already knows your ROM folder, K2VAST uses the same one. If not, choose Settings, then K2000 ROM files. The names of the files do not matter.
 
-The first start takes some seconds more. Then K2VAST reads the programs, setups and keymaps of your ROMs into the library, in the folder "K2000 ROMs". This takes about a minute, and you can play while it works.
+The first start takes some seconds more. Then K2VAST reads the programs, setups, keymaps and effects of your ROMs into the library, in the folder "K2000 ROMs". This takes about a minute, and you can play while it works.
 
 Your library is in `Music/K2VAST Library`. Each bank there is a normal .krz file.
 

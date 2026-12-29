@@ -49,7 +49,7 @@ private:
     std::thread thread_;
 };
 /** Reads the presets of each setup ROM in a folder. bank gets a name and the objects: first the ones of the setup ROM that plays,
-    and its keymaps, then the same of the other versions, with the effects, keymaps and samples that only they have. For another thread: about 10 seconds for each version */
+    and its keymaps, then the same of the other versions, with the effects, keymaps and samples that only they have, and all effects of each version. For another thread: about 10 seconds for each version */
 void romBanks(const fs::path& folder, const fs::path& cache, const std::function<void(const std::string& name, const Objects&)>& bank);
 /** the ROM files in a folder and one level below */
 RomSet findRoms(const fs::path& folder);
