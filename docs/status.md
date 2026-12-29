@@ -1,6 +1,6 @@
 # Status
 
-Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keymaps, samples and effects, with the original K2000 operating system as its engine. It has been tested by programs, and a first time by a person who played it.
+Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keymaps, samples and effects, with the original K2000 operating system as its engine. It has been tested by programs, and tried on a Mac by a person who played it. Updated on 29 December 2026.
 
 ## What works
 
@@ -28,6 +28,15 @@ On the Linux test computer, with the ROMs of a K2000:
 | Speed of the engine | about 9 times faster than real time |
 
 On a Mac these numbers are not known yet.
+
+## Not done yet
+
+- A page for the Master and MIDI settings, apart from tuning, transposition and the response tables.
+- A direct comparison of the sound with K2000 Reborn.
+- The samples of the ROMs as entries of the library. They play inside programs, and a new keymap can use them.
+- An Apple developer signature.
+- A Windows version.
+- Stage 2, the new engine.
 
 ## Limits
 

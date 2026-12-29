@@ -4,7 +4,7 @@
 
 A software synthesizer that creates, edits and plays Kurzweil K2000 programs, setups and keymaps. It is made as a standalone app, a VST3 and an Audio Unit, in C++.
 
-**This is work in progress.** [Status](docs/status.md) says what works now, and what does not.
+Stage 1 works: everything that a program has is on one screen, the library opens from the top, and any sound in it plays at once. The engine is the original K2000 system for now, and a new engine is planned as stage 2. [Status](docs/status.md) says what works now, and what does not.
 
 - [Installing K2VAST on a Mac](docs/install.md)
 - [Objective and requirements](docs/requirements.md)

@@ -31,14 +31,16 @@ Stage 1 is a complete synth that runs the original K2000 operating system inside
 
 ## Steps
 
-Progress is in [status.md](status.md).
+Details are in [status.md](status.md).
 
-1. Requirements and plan in the repository
-2. Project skeleton with the Reborn engine
-3. Read and write `.krz` files, checked against KurzFiler
-4. Editing code for programs, keymaps, setups and samples
-5. Library on disk, and the fast loading
-6. Standalone app, VST3 and Audio Unit
-7. Main window: library, editor and keyboard
-8. The editors that KurzFiler does not have: sample DSP, effects, Quick Access banks, intonation, velocity and pressure tables, master and MIDI settings
-9. Measure the load times with ROM files, and compare the sound with Reborn
+| Step | State |
+| --- | --- |
+| 1. Requirements and plan in the repository | Done |
+| 2. Project skeleton with the Reborn engine | Done |
+| 3. Read and write `.krz` files, checked against KurzFiler | Done |
+| 4. Editing code for programs, keymaps, setups and samples | Done |
+| 5. Library on disk, and the fast loading | Done |
+| 6. Standalone app, VST3 and Audio Unit | Done |
+| 7. Main window: everything on one screen, with the library at the top | Done, second design |
+| 8. The editors that KurzFiler does not have | Done, except the remaining master and MIDI settings |
+| 9. Measure the load times, and compare the sound with Reborn | Load times measured on Linux. The comparison is not done |

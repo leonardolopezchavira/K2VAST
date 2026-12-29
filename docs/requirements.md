@@ -8,9 +8,26 @@ K2VAST is a modern software synthesizer that can create, edit and play Kurzweil 
 
 It is a new instrument: a standalone app with VST3 and Audio Unit plug-ins, with a library far larger than the hardware’s memory and all the editing of a real K2000. It uses the engine of [K2000 Reborn](https://github.com/leonardolopezchavira/kurzweil-k2000-reborn). [KurzFiler](https://github.com/leonardolopezchavira/kurzfiler-arm-macos) stays a separate program, as the librarian and editor for Kurzweil files and the hardware K2000.
 
-## What exists today
+## Where the project stands
 
-Neither program is the synth described here, but each supplies a large part of it. Reborn has the engine, the standalone app and the plug-in. KurzFiler 2.10.0 has the library, most of the editors, and a fast way to load its objects into the same engine.
+Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keymaps, samples and effects, with the original K2000 system as its engine. It has been tried on a Mac by its owner.
+
+| Part | State on 29 December 2026 |
+| --- | --- |
+| Standalone app, VST3 and Audio Unit | Built for Macs with Apple Silicon ([installation](install.md)) |
+| One-screen interface with the library at the top | Built |
+| Editors | Built, except a page for the remaining Master and MIDI settings |
+| Programs, setups, keymaps and effects of the ROMs | Added to the library automatically from the user's own ROM files |
+| Samples of the ROMs | Play inside programs, but the app does not add them to the library |
+| Direct comparison of the sound with Reborn | Not done |
+| Windows version | Not started |
+| New engine (stage 2) | Not started |
+
+[status.md](status.md) lists the functions, the measured speeds and the known limits.
+
+## The two source projects
+
+K2VAST builds on two programs, and each supplied a large part of it. Reborn has the engine, the standalone app and the plug-in. KurzFiler 2.10.0 has the library, most of the editors, and a fast way to load its objects into the same engine.
 
 |  | KurzFiler 2.10.0 | K2000 Reborn 1.2.0 |
 | --- | --- | --- |
@@ -29,14 +46,14 @@ The engine runs the original K2000 operating system in both projects. That syste
 - About 760 KB of memory for programs, setups, keymaps and other objects
 - 64 MB of sample memory
 
-### The loading method to reuse from KurzFiler
+### The loading method, taken from KurzFiler
 
 1. KurzFiler finds the keymaps, samples and effect that a program or setup needs, and sends only what the engine does not have yet.
 2. Samples go straight into the engine’s 64 MB of sample memory. The other objects go in as K2000 MIDI messages, while the engine runs silently and faster than a real K2000.
 3. The object plays from number 599 inside the engine. The user’s files do not change.
 4. The engine runs in its own thread and makes the sound about 11 ms ahead, or up to 43 ms on a slow computer.
 
-The engine source is a copy of Reborn 1.2.0 with small changes in two files. Later fixes in Reborn must be copied into KurzFiler, or the two will differ.
+The engine source is a copy of Reborn 1.2.0 with small changes in two files. Later fixes in Reborn must be copied into KurzFiler and K2VAST, or they will differ.
 
 ## General requirements
 
@@ -56,20 +73,20 @@ This works with the present engine. The library stays on disk, and the engine’
 
 ### 3. Edit everything that a real K2000 can edit
 
-KurzFiler already covers the largest editors. Every editor in this list is an original K2000 function, from the Musician’s Guide. “New” means only that KurzFiler does not have it, so it must be written:
+KurzFiler already covers the largest editors. Every editor in this list is an original K2000 function, from the Musician’s Guide. Where KurzFiler has the editor, it was the guide; the others are written new:
 
-| K2000 editor | In KurzFiler 2.10.0 | To build |
+| K2000 editor | In KurzFiler 2.10.0 | In K2VAST |
 | --- | --- | --- |
-| Program, with all its layers | Yes | Write in C++, compare with KurzFiler |
-| Keymap | Yes | Write in C++, compare with KurzFiler |
-| Setup | Yes | Write in C++, compare with KurzFiler |
-| Sample: start, loop and end | Yes | Write in C++, compare with KurzFiler |
-| Sample: DSP functions such as Normalize, Reverse, Mix, Resample, Time Warp and Pitch Shift | No | New |
-| Effect | Selects an effect, but does not edit it | New |
-| Quick Access banks | No | New |
-| Intonation tables, velocity maps and pressure maps | No | New |
+| Program, with all its layers | Yes | Built |
+| Keymap | Yes | Built |
+| Setup | Yes | Built |
+| Sample: start, loop and end | Yes | Built |
+| Sample: DSP functions such as Normalize, Reverse, Mix, Resample, Time Warp and Pitch Shift | No | Built, 20 functions |
+| Effect | Selects an effect, but does not edit it | Built, all 27 types |
+| Quick Access banks | No | Built |
+| Intonation tables, velocity maps and pressure maps | No | Built |
 | Song: events, tracks, steps and arrangement | No | Left out |
-| Master and MIDI settings | No | New |
+| Master and MIDI settings | No | Tune and transpose built; the rest only on the original display, where changes are lost at the next engine start |
 
 Each editor has undo, and you hear each change while you play.
 
@@ -80,28 +97,28 @@ Each editor has undo, and you hear each change while you play.
 - Hear each edit while you play, before you save.
 - Previews never overwrite the user’s own objects.
 
-Proposed targets for “almost immediately”, to confirm by measurement:
+Proposed targets for “almost immediately”, and what K2VAST reached on the Linux test computer. Nothing is measured on a Mac yet:
 
-| Action | Target | KurzFiler 2.10.0, from its README |
-| --- | --- | --- |
-| Play an object that uses only built-in sounds | Under 0.1 s | No figure given |
-| Play an object with up to 8 MB of samples | Under 1 s | Under 1 s with small samples, 1 to 2 s with 64 MB |
-| Hear a parameter change | Under 0.05 s | No figure given |
+| Action | Target | KurzFiler 2.10.0, from its README | K2VAST, measured |
+| --- | --- | --- | --- |
+| Play an object that uses only built-in sounds | Under 0.1 s | No figure given | 0.11 s on average, 0.47 s at most |
+| Play an object with up to 8 MB of samples | Under 1 s | Under 1 s with small samples, 1 to 2 s with 64 MB | 0.07 s with 4 MB |
+| Hear a parameter change | Under 0.05 s | No figure given | Under 0.05 s |
 
-Loading at the K2000’s MIDI speed could not meet these targets: one second of a mono 44.1 kHz sample takes about 52 seconds to send. KurzFiler solves this by writing samples directly into the engine’s memory. The remaining work is to measure the load times with the ROM files, and to remove the pause in the sound during edits.
+Loading at the K2000’s MIDI speed could not meet these targets: one second of a mono 44.1 kHz sample takes about 52 seconds to send. K2VAST, like KurzFiler, writes samples directly into the engine’s memory. Loading a sound still stops the notes for a moment.
 
 ### 5. Be a modern instrument
 
 These points are proposals that follow from the objective:
 
-- One window for library, editors and playing. The original panel is optional.
+- One window for library, editors and playing. The display of the original system opens from the menu.
 - The DAW can automate the main controls.
 - The sound matches Reborn for the same program and notes.
 
 ## Constraints and proposed scope
 
 - **ROM files:** the synth never includes Kurzweil ROM data. The factory sounds are in the sample ROMs, so programs that use them need those files with any engine.
-- **License:** KurzFiler already ships both parts together, with its own code under GPL v3 or later and the engine under AGPL v3. The new synth can do the same.
+- **License:** K2VAST is under AGPL v3, like the engine. The parts that follow KurzFiler come from GPL v3 or later code, which allows this.
 - **K2500 and K2600:** out of scope for the synth. KurzFiler continues to handle their files.
 - **First platform:** macOS on Apple Silicon. Windows follows, because both projects already support it.
 - **Hardware K2000:** sending to and reading from a real K2000 stays in KurzFiler.
@@ -110,7 +127,7 @@ These points are proposals that follow from the objective:
 
 ## Engine plan
 
-The synth starts with the original K2000 operating system inside the Reborn engine, and a new engine replaces it later.
+K2VAST runs the original K2000 operating system inside the Reborn engine. This is stage 1, and it works. A new engine replaces it in stage 2.
 
 |  | Stage 1: original system | Stage 2: new engine |
 | --- | --- | --- |
@@ -125,10 +142,11 @@ The synth starts with the original K2000 operating system inside the Reborn engi
 
 ## Decided
 
-- **Interface:** library, editor and keyboard together in one window. The [VAST editor mockup](https://claude.ai/artifact/2nLXxywjm5f6wFTiVg1v2m) is the approved design to build from.
+- **Interface:** one screen that shows everything, in the manner of Arturia Pigments, with a library that opens from the top center. There is no keyboard on the screen, and nothing imitates the hardware.
 - **Separate product:** the synth is a new standalone app, VST3 and Audio Unit. KurzFiler stays as it is.
 - **Library size:** the hardware’s memory limit must not limit the library.
 - **Editing:** everything that a real K2000 can edit, except songs. The sequencer is left out.
 - **Language:** C++ for all or most of the code, with KurzFiler as the guide and reference.
 - **Engine:** the original operating system first, a new engine later.
 - **Name and repository:** the synth is called K2VAST, and its code goes in [leonardolopezchavira/K2VAST](https://github.com/leonardolopezchavira/K2VAST).
+- **ROM versions:** operating system 3.87, with setup ROM 6.0, or K2VX 5.00 when the expansion sound ROMs are there.
