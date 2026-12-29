@@ -59,7 +59,7 @@ private:
 class Page : public Component { public: explicit Page(Screen& s) : screen(s) {} virtual int heightFor(int width) = 0; /** parts one below the other */ void stack(std::unique_ptr<Component>, std::function<int(int)> height, int gap = 10); protected: Screen& screen; struct Part { std::unique_ptr<Component> c; std::function<int(int)> h; int gap; }; std::vector<Part> parts; };
 class Stack : public Page { public: using Page::Page; int heightFor(int w) override; void resized() override; };
 
-std::unique_ptr<Page> programPage(Screen&, const String& tab); std::unique_ptr<Page> keymapPage(Screen&); std::unique_ptr<Page> setupPage(Screen&); std::unique_ptr<Page> samplePage(Screen&); std::unique_ptr<Page> actionsPage(Screen&); std::unique_ptr<Page> notesPage(Screen&);
+std::unique_ptr<Page> programPage(Screen&, const String& tab); std::unique_ptr<Page> keymapPage(Screen&); std::unique_ptr<Page> setupPage(Screen&); std::unique_ptr<Page> samplePage(Screen&); std::unique_ptr<Page> effectPage(Screen&); /** the buttons to edit the effect of a program or setup, or a copy of a built-in one */ std::vector<Buttons::Item> effectButtons(Screen&, int stored, std::function<void(int)> use); std::unique_ptr<Page> actionsPage(Screen&); std::unique_ptr<Page> notesPage(Screen&);
 /** the wiring of an algorithm, small, for the list */
 void drawAlgorithm(Graphics&, Rectangle<float>, int number, Colour);
 
@@ -77,7 +77,7 @@ public:
 private:
     String signature(); void buildTabs(); void layoutPage();
     struct Hold : Viewport { Hold() { setScrollBarsShown(true, false); getVerticalScrollBar().getProperties().set("screen", true); } } view_;
-    std::unique_ptr<Page> page_; std::unique_ptr<Picker> picker_; std::vector<std::unique_ptr<ScreenButton>> tabs_; String made_; bool pending_ = false;
+    std::unique_ptr<Page> page_; std::unique_ptr<Picker> picker_; std::vector<std::unique_ptr<ScreenButton>> tabs_; String made_; std::map<int, String> lastTab_; /* the page that each type of object had last */ bool pending_ = false;
     ScreenButton prev_, next_, solo_{ "Solo" }, mute_{ "Mute" }, compare_{ "Compare" }, back_{ "Back" };
 };
 }

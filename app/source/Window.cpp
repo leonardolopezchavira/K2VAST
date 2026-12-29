@@ -12,7 +12,7 @@ LibraryView::LibraryView(K2VastProcessor& p) : p_(p) {
     addAndMakeVisible(search_); search_.setFont(sans(13)); search_.setTextToShowWhenEmpty("Name, file or tag", hw::mut); search_.setIndents(9, 0); search_.setJustification(J::centredLeft); search_.setTitle("Search the library"); search_.onTextChange = [this] { query_.text = search_.getText().toStdString(); refresh(false); }; search_.onEscapeKey = [this] { search_.clear(); list_.grabKeyboardFocus(); }; search_.onReturnKey = [this] { if (!found_.empty()) { list_.selectRow(0); open(found_[0].ref); list_.grabKeyboardFocus(); } };
     addAndMakeVisible(list_); list_.setModel(this); list_.setRowHeight(38); list_.setColour(ListBox::backgroundColourId, hw::bg); list_.setTitle("Library"); addAndMakeVisible(new_); addAndMakeVisible(filter_); new_.onClick = [this] { make(); }; filter_.onClick = [this] { filters(); }; query_.repeats = false; query_.sort = library::Query::Name;
 }
-void LibraryView::setType(int t) { type_ = t; new_.setButtonText(t == Sample_ ? "Import Sample" : t == Setup_ ? "New Setup" : t == Keymap_ ? "New Keymap" : "New Program"); refresh(false); }
+void LibraryView::setType(int t) { type_ = t; new_.setButtonText(t == Sample_ ? "Import Sample" : t == Setup_ ? "New Setup" : t == Keymap_ ? "New Keymap" : t == Effect_ ? "New Effect" : "New Program"); refresh(false); }
 void LibraryView::refresh(bool keep) {
     if (!p_.shared().ready()) { found_.clear(); list_.updateContent(); repaint(); return; }
     query_.types = type_ == Setup_ ? std::vector<int>{ Setup_, SetupK25_ } : std::vector<int>{ type_ }; found_ = p_.library().find(query_); favorites_.clear(); for (auto& f : found_) if (p_.library().mark(f.ref).favorite) favorites_.insert(f.ref);
@@ -61,7 +61,7 @@ void Sheet::paint(Graphics& g) { auto& s = look::screen(); g.fillAll(s.bg); g.se
 void Sheet::resized() { auto r = getLocalBounds().reduced(20, 15); r.removeFromTop(38); auto b = r.removeFromBottom(32); close_.setBounds(b.removeFromRight(100)); r.removeFromBottom(10); lay(r); }
 
 // ---------------------------------------------------------------- window
-static const std::pair<const char*, int> kKinds[] = { { "Programs", Program_ }, { "Setups", Setup_ }, { "Keymaps", Keymap_ }, { "Samples", Sample_ } };
+static const std::pair<const char*, int> kKinds[] = { { "Programs", Program_ }, { "Setups", Setup_ }, { "Keymaps", Keymap_ }, { "Samples", Sample_ }, { "Effects", Effect_ } };
 Window::Window(K2VastProcessor& p) : AudioProcessorEditor(p), p_(p), library_(p), screen_(p), keys_(p), volume_(p, -1, "Volume"), data_(p, K2VastProcessor::Controller, "Controller"), pitch_(p, K2VastProcessor::PitchWheel, "Pitch"), mod_(p, K2VastProcessor::ModWheel, "Modulation") {
     LookAndFeel::setDefaultLookAndFeel(&look_); setLookAndFeel(&look_); setScreen(p_.settings().getIntValue("screen", 0)); setWantsKeyboardFocus(true); addAndMakeVisible(content_);
     for (auto [n, t] : kKinds) { auto b = std::make_unique<HardButton>(n, true); b->onClick = [this, t = t] { library_.setType(t); for (size_t i = 0; i < kinds_.size(); ++i) kinds_[i]->setToggleState(kKinds[i].second == t, dontSendNotification); }; b->setToggleState(t == Program_, dontSendNotification); content_.addAndMakeVisible(*b); kinds_.push_back(std::move(b)); }
@@ -134,13 +134,13 @@ void Window::importFiles(const Array<File>& files) {
 }
 void Window::filesDropped(const StringArray& l, int, int) { Array<File> f; for (auto& x : l) f.add(File(x)); importFiles(f); }
 void Window::fileMenu() {
-    PopupMenu m; auto add = [&](const char* n, const char* a, bool on = true) { m.addItem(n, on, false, [this, a = String(a)] { run(a); }); }; bool ready = p_.shared().ready(), open = p_.session().isOpen(); add("New Program", "new-program", ready); add("New Setup", "new-setup", ready); add("New Keymap", "new-keymap", ready); add("New Bank...", "new-bank", ready); m.addSeparator(); add("Import Files...", "import-files", ready); add("Import a Folder...", "import-folder", ready); m.addSeparator(); add("Save", "save", p_.session().modified()); add("Save a Copy...", "save-copy", open); add("Export for K2000...", "export-krz", open); m.addSeparator(); add("Show the Library Folder", "show-folder", ready);
+    PopupMenu m; auto add = [&](const char* n, const char* a, bool on = true) { m.addItem(n, on, false, [this, a = String(a)] { run(a); }); }; bool ready = p_.shared().ready(), open = p_.session().isOpen(); add("New Program", "new-program", ready); add("New Setup", "new-setup", ready); add("New Keymap", "new-keymap", ready); add("New Effect", "new-effect", ready); add("New Bank...", "new-bank", ready); m.addSeparator(); add("Import Files...", "import-files", ready); add("Import a Folder...", "import-folder", ready); m.addSeparator(); add("Save", "save", p_.session().modified()); add("Save a Copy...", "save-copy", open); add("Export for K2000...", "export-krz", open); m.addSeparator(); add("Show the Library Folder", "show-folder", ready);
     m.showMenuAsync(PopupMenu::Options().withTargetComponent(file_).withParentComponent(this));
 }
 void Window::run(const String& a) {
     auto& s = p_.session(); auto mode = FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles;
-    if (a.startsWith("new-") && a != "new-bank") { int t = a == "new-setup" ? Setup_ : a == "new-keymap" ? Keymap_ : Program_; whenSafe([this, t, &s] { guarded([&] { auto bank = s.ref().bank; s.create(t, bank); say("A new object. It is in the library after you save it."); }); }); }
-    else if (a == "new") run(library_.type() == Setup_ ? "new-setup" : library_.type() == Keymap_ ? "new-keymap" : "new-program");
+    if (a.startsWith("new-") && a != "new-bank") { int t = a == "new-setup" ? Setup_ : a == "new-keymap" ? Keymap_ : a == "new-effect" ? Effect_ : Program_; whenSafe([this, t, &s] { guarded([&] { auto bank = s.ref().bank; s.create(t, bank); say("A new object. It is in the library after you save it."); }); }); }
+    else if (a == "new") run(library_.type() == Setup_ ? "new-setup" : library_.type() == Keymap_ ? "new-keymap" : library_.type() == Effect_ ? "new-effect" : "new-program");
     else if (a == "new-bank") ask("New Bank", "Name of the new bank", { { "Make", [this](const String& n) { if (n.isNotEmpty()) guarded([&] { p_.library().createBank(n.toStdString()); library_.refresh(); say("The bank is ready. Copy sounds to it with Copy Between Files."); }); } }, { "Cancel", {} } }, String("New Bank"));
     else if (a == "import-files") chooseFiles("Import Files", "*.krz;*.k25;*.k26;*.wav;*.aif;*.aiff;*.iff;*.8svx", mode | FileBrowserComponent::canSelectMultipleItems, [this](const FileChooser& c) { importFiles(c.getResults()); });
     else if (a == "import-folder") chooseFiles("Import a Folder", "*", FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this](const FileChooser& c) { importFiles(c.getResults()); });

@@ -1,6 +1,7 @@
 // The pages of keymaps, setups and samples, and the pages that every object has.
 #include <cmath>
 #include "Screen.h"
+#include "core/effect_edit.h"
 #include "core/keymap_edit.h"
 #include "core/sample_edit.h"
 #include "core/setup_edit.h"
@@ -82,6 +83,7 @@ public:
         std::vector<Cards::Card> v; auto q = get(); for (int z = 0; z < 3; ++z) { std::vector<Cell> c; for (auto& f : st::fields()) if (!f.all) { bool rest = std::string("program channel mode low high transpose volume").find(f.id) == std::string::npos; if (!rest) { auto x = s.cells.setup(z, f); x.wide = f.id == "program"; c.push_back(std::move(x)); } } v.push_back({ "Zone " + String(z + 1), std::move(c) }); }
         for (int z = 0; z < 3; ++z) { std::vector<Cell> c; for (auto& f : st::fields()) if (!f.all && std::string("program channel mode low high transpose volume").find(f.id) == std::string::npos) c.push_back(s.cells.setup(z, f)); v.push_back({ "Zone " + String(z + 1) + " controls", std::move(c) }); }
         auto c = cardsOf(s, v, 320); auto* c2 = c.get(); stack(std::move(c), [c2](int w) { return c2->heightFor(w); }); std::vector<Cell> e; for (auto& f : st::fields()) if (f.all) e.push_back(s.cells.setup(0, f)); auto d = cardsOf(s, { { "Effect of the setup", e } }, 500); auto* d2 = d.get(); stack(std::move(d), [d2](int w) { return d2->heightFor(jmin(w, 640)); });
+        stack(std::make_unique<Buttons>(effectButtons(s, q->data[2], [&s](int n) { if (auto x = as<Setup>(s.object())) { Bytes d2 = x->data; d2[2] = uint8_t(n); s.session().edit(x->withData(d2), "New Effect", "newfx"); } })), [](int) { return 28; });
         std::vector<Buttons::Item> b; for (int z = 0; z < 3; ++z) { int h = makeHash(q->programID(z), Program_); b.push_back({ "Edit Program of Zone " + String(z + 1), [&s, h] { s.session().enter(h); }, false, st::isLocal(*q, z) && s.session().get()->at(h) != nullptr }); }
         String note; for (auto& x : st::conflicts(*q)) note = "Zones " + String(x.first + 1) + " and " + String(x.second + 1) + " have one channel, so only one program plays."; stack(std::make_unique<Buttons>(std::move(b), note), [](int) { return 28; }); if (s.range) s.range(st::get(*q, s.zone, st::field("low")), st::get(*q, s.zone, st::field("high")));
     }
@@ -132,6 +134,22 @@ public:
         if (s.range) s.range(v.root, v.root);
     }
 };
+// ---------------------------------------------------------------- effect
+class EffectPage : public Stack {
+public:
+    explicit EffectPage(Screen& s) : Stack(s) {
+        auto get = [&s] { return as<Plain>(s.object()); }; auto o = get(); int type = effect::type(*o); std::vector<Cards::Card> v{ { "Effect", {} } };
+        v[0].cells.push_back(choice("fxtype", "Type", [get] { return effect::type(*get()); }, [] { std::vector<Option> l; for (int i = 1; i <= effect::Types; ++i) l.push_back({ i, u8(effect::typeName(i)), "", false }); return l; }, [&s, get](int t) { s.session().edit(effect::setType(get(), t), "Effect Type"); }, [](int t) { return u8(effect::typeName(t)); }));
+        for (auto& f : effect::fields(type)) {
+            auto id = "fx" + String(f.index); auto read = [get, f, type] { auto q = get(); return q && effect::type(*q) == type ? effect::get(*q, f) : 0; }; auto write = [&s, get, f, type, id](int n) { auto q = get(); if (q && effect::type(*q) == type) if (auto x = effect::set(q, f, n); x != q) s.session().edit(x, f.label, id.toStdString()); }; auto show = [get, f](int n) { auto q = get(); return q ? u8(effect::text(*q, f, n)) : String(); };
+            Cell c = f.list() ? choice(id, u8(f.label), read, [show, f] { std::vector<Option> l; for (int i = 0; i <= effect::maximum(f); ++i) l.push_back({ i, show(i), "", false }); return l; }, write, show, false) : number(id, u8(f.label), read, 0, effect::maximum(f), write, show, [get, f](const String& t) -> std::optional<int> { auto q = get(); if (!q) return {}; return effect::parse(*q, f, t.toStdString()); });
+            if (v.back().title != u8(f.group)) v.push_back({ u8(f.group), {} }); v.back().cells.push_back(std::move(c));
+        }
+        auto c = cardsOf(s, v, 320); auto* c2 = c.get(); stack(std::move(c), [c2](int w) { return c2->heightFor(w); });
+        if (type == 1) stack(std::make_unique<Buttons>(std::vector<Buttons::Item>{}, "This type does not change the sound."), [](int) { return 28; });
+        else if (s.session().get()->path.size() < 2) stack(std::make_unique<Buttons>(std::vector<Buttons::Item>{}, "The keyboard plays a simple sound with half of this effect. Wet/dry is a value of each program."), [](int) { return 28; });
+    }
+};
 // ---------------------------------------------------------------- for every object
 class Heading : public Component { public: explicit Heading(String t) : t_(std::move(t)) {} void paint(Graphics& g) override { auto& s = screen(); g.setColour(s.head); g.fillRect(getLocalBounds()); text(g, t_.toUpperCase(), getLocalBounds().toFloat().reduced(12, 0), 12, s.headText); } private: String t_; };
 class ActionsPage : public Stack {
@@ -163,5 +181,12 @@ private:
 };
 }
 std::unique_ptr<Page> keymapPage(Screen& s) { return std::make_unique<KeymapPage>(s); } std::unique_ptr<Page> setupPage(Screen& s) { return std::make_unique<SetupPage>(s); } std::unique_ptr<Page> samplePage(Screen& s) { return std::make_unique<SamplePage>(s); }
+std::unique_ptr<Page> effectPage(Screen& s) { return std::make_unique<EffectPage>(s); }
+std::vector<Buttons::Item> effectButtons(Screen& s, int stored, std::function<void(int)> use) {
+    std::vector<Buttons::Item> b; int h = prog::effectHash(stored); auto& se = s.session(); auto add = [&s, use](ObjectPtr o) { auto& ss = s.session(); try { int own = ss.freeHash(Effect_); ss.edit(o->withHash(own), "New Effect", "newfx"); use(own & 255); ss.enter(own); } catch (const std::exception& e) { s.say(u8(e.what())); } };
+    if (stored && se.get()->at(h)) b.push_back({ "Edit This Effect", [&s, h] { s.session().enter(h); } });
+    else { library::Ref r{ library::RomKeymaps, h }; b.push_back({ "Edit a Copy", [&s, r, add] { if (auto o = s.p.library().objects(r.bank); o.count(r.hash)) add(o.at(r.hash)); }, false, stored && bool(s.p.library().entry(r)), "The built-in effects cannot be changed, so this makes a copy in this bank." }); }
+    b.push_back({ "New Effect", [add] { add(effect::newEffect(prog::effectHash(48), "New Effect")); } }); return b;
+}
 std::unique_ptr<Page> actionsPage(Screen& s) { return std::make_unique<ActionsPage>(s); } std::unique_ptr<Page> notesPage(Screen& s) { return std::make_unique<NotesPage>(s); }
 }

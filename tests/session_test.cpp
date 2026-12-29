@@ -1,5 +1,6 @@
 // Editing, undo, saving, and the thread that loads. The engine here only notes what it gets.
 #include <thread>
+#include "core/effect_edit.h"
 #include "library/session.h"
 #include "objects.h"
 #include "player/host.h"
@@ -31,7 +32,8 @@ int main() {
     s.edit(prog::set(prg(), 0, prog::field("keymap", "keymap"), hashID(n)), "Keymap"); s.save(); same("saved with it", lib.objects(a).size(), 6);
     s.edit(prog::addLayer(prg()), "Layer"); s.setSolo(1); same("solo plays one layer", as<Program>(s.playing().first)->layers(), 1); s.setSolo(1); s.setMute(0); s.setMute(1); ok("mute of all layers", s.playing().first != nullptr);
     s.create(Program_, a); same("a new program has a free number", s.root()->id(), 202); ok("and is not saved yet", s.modified()); s.save(); same("then it is", lib.objects(a).count(makeHash(202, Program_)), 1);
-    for (int t : { int(Setup_), int(Keymap_) }) { s.create(t, ""); ok("new setup or keymap", s.root() != nullptr); } s.save(); ok("goes to a new bank", lib.bank(s.ref().bank).has_value());
+    s.open({ a, makeHash(200, Program_) }); { int h = s.freeHash(Effect_); same("a free effect", hashID(h), 200); s.edit(effect::newEffect(h, "Mine"), "New Effect", "fx"); s.edit(prog::set(as<Program>(s.root()), prog::Global, prog::field("effect", "effect"), h & 255), "New Effect", "fx"); same("the next one", hashID(s.freeHash(Effect_)), 201); s.save(); ok("the effect goes to the bank", lib.objects(a).count(h) == 1); same("the program needs it", lib.withNeeds({ a, makeHash(200, Program_) }).count(h), size_t(1)); }
+    for (int t : { int(Setup_), int(Keymap_), int(Effect_) }) { s.create(t, ""); ok("new setup, keymap or effect", s.root() != nullptr); } s.save(); ok("goes to a new bank", lib.bank(s.ref().bank).has_value());
     auto c = s.saveAs(b, "Copy"); same("save as", lib.entry(c)->name, "Copy");
 
     player::Host host(dir / "cache", [](const fs::path& p, const fs::path&, const std::function<void(const std::string&)>&) -> std::unique_ptr<player::SoundEngine> { if (p == "bad") throw Error("Not in this folder: all"); return std::make_unique<FakeEngine>(); });

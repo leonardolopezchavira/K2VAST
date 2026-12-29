@@ -43,6 +43,8 @@ public:
 
     /** adds an object of the library with its needs, so that the open one can use it. Returns its number here */
     int bring(const Ref&);
+    /** a number that nothing in the bank and nothing that is open has */
+    int freeHash(int type) const;
     /** the objects of the same type that the open one can use without a copy */
     std::vector<Entry> choices(int type) const;
 

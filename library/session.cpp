@@ -3,6 +3,7 @@
 #include <chrono>
 #include "core/keymap_edit.h"
 #include "core/program.h"
+#include "core/effect_edit.h"
 #include "core/setup_edit.h"
 
 namespace kv::library {
@@ -15,11 +16,16 @@ void Session::open(Objects o, int root, const Ref& ref, bool modified) {
     undo_.clear(); redo_.clear(); compare_ = false; solo_ = -1; mute_.clear();
     set({ root, { root }, std::move(o) }); { std::lock_guard<std::mutex> l(lock_); saved_ = modified ? nullptr : now_; ref_ = ref; } bank_ = ref.bank; new_ = modified && !library_.entry(ref); tell(true);
 }
+static int freeIn(const Objects& o, int type) {
+    if (type == Effect_) { for (int b = 48; b < 118; ++b) if (!o.count(prog::effectHash(b))) return prog::effectHash(b); } // the numbers from 200 on
+    else for (int id = 200; id < 1000; ++id) if (!o.count(makeHash(id, type))) return makeHash(id, type);
+    throw Error("The bank has no free number.");
+}
+int Session::freeHash(int type) const { Objects all; if (library_.bank(bank_)) all = library_.objects(bank_); for (auto& [h, o] : get()->objects) all[h] = o; return freeIn(all, type); }
 void Session::create(int type, const std::string& bank) {
     Objects there; if (library_.bank(bank)) there = library_.objects(bank);
-    int id = 200; while (id < 1000 && there.count(makeHash(id, type))) ++id;
-    if (id > 999) throw Error("The bank has no free number.");
-    ObjectPtr o; if (type == Program_) o = prog::newProgram(id, "New Program"); else if (type == Setup_) o = setup::newSetup(id, "New Setup"); else if (type == Keymap_) o = keymap::newKeymap(id, "New Keymap"); else throw Error("K2VAST cannot make this from nothing.");
+    int h = freeIn(there, type), id = hashID(h);
+    ObjectPtr o; if (type == Program_) o = prog::newProgram(id, "New Program"); else if (type == Setup_) o = setup::newSetup(id, "New Setup"); else if (type == Keymap_) o = keymap::newKeymap(id, "New Keymap"); else if (type == Effect_) o = effect::newEffect(h, "New Effect"); else throw Error("K2VAST cannot make this from nothing.");
     open({ { o->hash, o } }, o->hash, { bank, o->hash }, true); new_ = true;
 }
 void Session::close() { undo_.clear(); redo_.clear(); compare_ = false; set({}); { std::lock_guard<std::mutex> l(lock_); saved_ = now_; ref_ = {}; } new_ = false; tell(true); }
