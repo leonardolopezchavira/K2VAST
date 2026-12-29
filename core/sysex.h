@@ -11,7 +11,9 @@ Bytes write(int dev, int hash, const std::string& name, const Bytes& data);
 Bytes dir(int dev, int hash);
 Bytes readObject(int dev, int hash);
 Bytes del(int dev, int hash);
-struct Answer { int msg = -1, dev = 0, type = 0, id = 0, size = 0, code = 0; bool inRam = false, ok = false; std::string name; Bytes data; };
+/** asks for a part of an object. The answer is a Load message. */
+Bytes dump(int dev, int hash, int offset, int size);
+struct Answer { int msg = -1, dev = 0, type = 0, id = 0, size = 0, code = 0, offset = 0; bool inRam = false, ok = false; std::string name; Bytes data; };
 /** nullopt if it is not a complete message of a K2000 */
 std::optional<Answer> parse(const Bytes&);
 /** the two program changes that select a program from 0 to 999 */

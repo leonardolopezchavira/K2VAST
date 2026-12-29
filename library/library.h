@@ -10,6 +10,9 @@
 
 namespace kv::library {
 namespace fs = std::filesystem;
+/** the banks with the sounds of the user's ROMs. They stay as they are: a changed sound is saved in another bank. */
+inline const std::string RomSounds = "K2000 Sounds.krz", RomKeymaps = "K2000 Keymaps.krz";
+inline bool isRomBank(const std::string& path) { return path == RomSounds || path == RomKeymaps; }
 /** what an object needs: only built-in sounds, its own samples, an optional sound ROM, or something that is not in its bank.
     Other: it is for a K2500 or K2600 */
 enum class Need : uint8_t { BuiltIn, Samples, OptionalRom, Incomplete, Other };

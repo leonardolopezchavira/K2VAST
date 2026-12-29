@@ -77,7 +77,7 @@ void ScreenEditor::colours() {
 CellView::CellView(Cell c, Style s) : cell_(std::move(c)), style_(s) { setWantsKeyboardFocus(true); setTitle(cell_.label); setTooltip(cell_.hint); setMouseClickGrabsKeyboardFocus(true); }
 Rectangle<int> CellView::valueArea() const {
     if (style_ == Knob) return { 6, getHeight() - 28, getWidth() - 12, 20 };
-    int w = juce::jmin(cell_.wide ? 300 : cell_.options ? 190 : 132, getWidth() * (cell_.wide ? 3 : 2) / (cell_.wide ? 4 : 3) - 6); Rectangle<int> r(getWidth() - w, 2, w, getHeight() - 4); return cell_.number() ? r.reduced(24, 0) : r;
+    int w = juce::jmin(cell_.wide ? 300 : cell_.options ? 190 : 150, getWidth() * (cell_.wide ? 3 : 2) / (cell_.wide ? 4 : 3) - 6); Rectangle<int> r(getWidth() - w, 2, w, getHeight() - 4); return cell_.number() ? r.reduced(24, 0) : r;
 }
 void CellView::resized() { if (edit_) edit_->setBounds(valueArea()); }
 void CellView::paint(Graphics& g) {

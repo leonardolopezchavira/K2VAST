@@ -51,6 +51,8 @@ struct RomSet {
 };
 /** the memory of a K2000 after a hard reset. It takes some seconds, so keep the result. */
 Bytes factoryMemory(const RomSet&);
+/** the programs, setups and keymaps in the ROMs, with their own numbers. It takes some seconds, so keep the result. */
+Objects builtInObjects(const RomSet&, const Bytes& factoryMemory);
 /** the original K2000 system. Throws Error if it does not start. */
 std::unique_ptr<SoundEngine> makeK2000Engine(const RomSet&, const Bytes& factoryMemory);
 }

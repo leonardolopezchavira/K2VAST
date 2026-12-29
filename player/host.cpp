@@ -18,18 +18,25 @@ RomSet findRoms(const fs::path& folder) {
     return set;
 }
 namespace {
-std::unique_ptr<SoundEngine> makeOriginal(const fs::path& folder, const fs::path& cache, const std::function<void(const std::string&)>& says) {
-    says("Reading the ROM files"); RomSet roms = findRoms(folder); auto missing = roms.missing();
+RomSet romsIn(const fs::path& folder) {
+    RomSet roms = findRoms(folder); auto missing = roms.missing();
     if (!missing.empty()) { std::string t = "Not in this folder: "; for (size_t i = 0; i < missing.size(); ++i) t += (i ? ", " : "") + missing[i]; throw Error(t); }
+    return roms;
+}
+Bytes memoryOf(const RomSet& roms, const fs::path& cache, const std::function<void(const std::string&)>& says) {
     auto file = cache / ("factory-" + roms.version() + ".nv"); Bytes memory; std::error_code e;
     if (fs::exists(file, e)) try { memory = library::readFileBytes(file); } catch (const std::exception&) {}
-    if (memory.size() != 0x42000 && memory.size() != 0x102000) {
-        says("Starting the K2000 system for the first time"); memory = factoryMemory(roms);
-        fs::create_directories(cache, e); try { library::writeFileBytes(file, memory); } catch (const std::exception&) {}
-    }
+    if (memory.size() == 0x42000 || memory.size() == 0x102000) return memory;
+    says("Starting the K2000 system for the first time"); memory = factoryMemory(roms);
+    fs::create_directories(cache, e); try { library::writeFileBytes(file, memory); } catch (const std::exception&) {}
+    return memory;
+}
+std::unique_ptr<SoundEngine> makeOriginal(const fs::path& folder, const fs::path& cache, const std::function<void(const std::string&)>& says) {
+    says("Reading the ROM files"); auto roms = romsIn(folder); auto memory = memoryOf(roms, cache, says);
     says("Starting the K2000 system"); return makeK2000Engine(roms, memory);
 }
 }
+Objects romSounds(const fs::path& folder, const fs::path& cache) { auto roms = romsIn(folder); return builtInObjects(roms, memoryOf(roms, cache, [](const std::string&) {})); }
 Host::Host(fs::path cache, Maker maker) : cache_(std::move(cache)), maker_(maker ? std::move(maker) : makeOriginal) { status_.text = "Choose the folder with your K2000 ROM files."; thread_ = std::thread([this] { run(); }); }
 Host::~Host() { { std::lock_guard<std::mutex> l(lock_); stop_ = true; } work_.notify_all(); thread_.join(); }
 void Host::setRoms(const fs::path& f) { { std::lock_guard<std::mutex> l(lock_); newRoms_ = f; status_.state = State::Starting; ++status_.number; } work_.notify_all(); }

@@ -29,19 +29,24 @@ Bytes write(int dev, int hash, const std::string& name, const Bytes& data) {
 Bytes dir(int dev, int hash) { return end(start(dev, Dir, hash)); }
 Bytes readObject(int dev, int hash) { auto b = start(dev, Read, hash); b.push_back(0); return end(std::move(b)); }
 Bytes del(int dev, int hash) { return end(start(dev, Del, hash)); }
+Bytes dump(int dev, int hash, int offset, int size) { auto b = start(dev, Dump, hash); put(b, offset, 3); put(b, size, 3); b.push_back(0); return end(std::move(b)); }
 std::optional<Answer> parse(const Bytes& m) {
     if (m.size() < 10 || m[0] != 0xf0 || m[1] != 7 || m[3] != 0x78 || m.back() != 0xf7) return {};
     Answer r; r.dev = m[2]; r.msg = m[4]; r.type = join(m, 5, 2); r.id = join(m, 7, 2);
     if (r.msg == Dack || r.msg == Dnak) { if (m.size() < 16 + size_t(r.msg == Dnak)) return {}; r.size = join(m, 12, 3); if (r.msg == Dnak) r.code = m[15]; return r; }
+    auto data = [&](size_t p) {
+        if (m.size() < p + 3) return false;
+        int form = m[p]; Bytes body(m.begin() + long(p) + 1, m.end() - 2); int sum = 0; for (uint8_t x : body) sum += x;
+        r.ok = !form && body.size() % 2 == 0 && (sum & 127) == m[m.size() - 2];
+        for (size_t i = 0; i + 1 < body.size(); i += 2) r.data.push_back(uint8_t(body[i] << 4 | body[i + 1]));
+        return true;
+    };
+    if (r.msg == Load) { if (m.size() < 18) return {}; r.offset = join(m, 9, 3); r.size = join(m, 12, 3); return data(15) ? std::optional(r) : std::nullopt; }
     if (r.msg != Info && r.msg != Write) return r;
     if (m.size() < 15) return {};
     r.size = join(m, 9, 3); size_t p = 13; while (p < m.size() - 1 && m[p]) r.name += char(m[p++]);
     if (r.msg == Info) { r.inRam = m[12] == 1; return r; }
-    if (m.size() < p + 4) return {};
-    int form = m[p + 1]; Bytes body(m.begin() + long(p) + 2, m.end() - 2); int sum = 0; for (uint8_t x : body) sum += x;
-    r.ok = !form && body.size() % 2 == 0 && (sum & 127) == m[m.size() - 2];
-    for (size_t i = 0; i + 1 < body.size(); i += 2) r.data.push_back(uint8_t(body[i] << 4 | body[i + 1]));
-    return r;
+    return data(p + 1) ? std::optional(r) : std::nullopt;
 }
 std::array<uint8_t, 4> selectProgram(int c, int id) { auto s = uint8_t(0xc0 | c); return { s, uint8_t(100 + id / 100), s, uint8_t(id % 100) }; }
 

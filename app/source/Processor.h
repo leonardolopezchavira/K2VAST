@@ -14,9 +14,11 @@ public:
     void open(const juce::File& folder);
     std::pair<int, int> progress() const { return { done_, all_ }; }
     juce::String error() const { return ready_ ? error_ : juce::String(); }
+    /** puts the sounds of the ROMs into the library, once, on its own thread */
+    void addRomSounds(const juce::File& roms, const juce::File& cache); bool addingRomSounds() const { return adding_; }
     kv::library::Library library;
 private:
-    std::thread thread_; std::atomic<bool> ready_{ false }; std::atomic<int> done_{ 0 }, all_{ 0 }; juce::String error_;
+    std::thread thread_, rom_; std::atomic<bool> adding_{ false }; std::atomic<bool> ready_{ false }; std::atomic<int> done_{ 0 }, all_{ 0 }; juce::String error_;
 };
 struct SharedSettings { SharedSettings(); juce::PropertiesFile file; juce::File folder; };
 

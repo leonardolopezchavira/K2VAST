@@ -60,7 +60,7 @@ Cell Cells::setup(int zone, const kv::setup::Field& f) const {
     c.get = [=] { auto q = now(); return q ? kv::setup::get(*q, zone, f) : f.min; }; c.limits = [f] { return std::pair{ f.min, f.max }; }; auto put = [=, &s](int v) { if (auto q = now()) { auto n = kv::setup::set(q, zone, f, v); if (n != q) s.edit(n, c.label.toStdString(), c.id.toStdString()); } };
     c.set = put; c.text = [f](int v) { return u8(kv::setup::text(f, v)); }; c.parse = [f](const String& t) { return kv::setup::parse(f, t.toStdString()); };
     using K = kv::setup::Kind;
-    if (f.kind == K::Flag) c.toggle = true;
+    if (f.kind == K::Flag) { c.toggle = true; c.text = [](int v) { return String(v ? "On" : "Off"); }; }
     else if (f.kind == K::List || f.kind == K::Control) c.options = [f] { std::vector<Option> o; if (f.kind == K::Control) o.push_back({ 128, u8(kv::setup::text(f, 128)), "", false }); for (int v = f.min; v <= f.max; ++v) if (f.kind == K::List || v != 128) o.push_back({ v, u8(kv::setup::text(f, v)), "", false }); return o; };
     else if (f.kind == K::Effect) { c.wide = true; c.options = [me] { return me.effects(); }; c.text = [me](int v) { return me.effectName(v); }; }
     else if (f.kind == K::Program) { c.wide = true; c.options = [me] { return me.objects(Program_); }; c.text = [me](int v) { return String(v) + " " + me.objectName(Program_, v); }; c.set = [=, &s](int v) { me.useObject(Program_, v, [=, &s](int id) { if (auto q = now()) s.edit(kv::setup::setProgram(q, zone, id), "Program", c.id.toStdString()); }); }; }

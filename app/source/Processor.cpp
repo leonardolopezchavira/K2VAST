@@ -28,9 +28,19 @@ static juce::File knownRomFolder() {
 // ---------------------------------------------------------------- the library
 SharedLibrary::SharedLibrary() { juce::SharedResourcePointer<SharedSettings> s; auto p = s->file.getValue("libraryFolder"); auto other = juce::SystemStats::getEnvironmentVariable("K2VAST_SETTINGS_DIR", {});
     open(juce::File::isAbsolutePath(p) ? juce::File(p) : other.isNotEmpty() ? juce::File(other).getChildFile("Library") : juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("K2VAST Library")); }
-SharedLibrary::~SharedLibrary() { if (thread_.joinable()) thread_.join(); }
+SharedLibrary::~SharedLibrary() { for (auto* t : { &rom_, &thread_ }) if (t->joinable()) t->join(); }
+void SharedLibrary::addRomSounds(const juce::File& roms, const juce::File& cache) {
+    if (adding_ || !ready_) return;
+    if (rom_.joinable()) rom_.join();
+    adding_ = true; sendChangeMessage(); rom_ = std::thread([this, r = pathOf(roms), c = pathOf(cache)] {
+        try {
+            kv::Objects sounds, keymaps; for (auto& x : player::romSounds(r, c)) (kv::hashType(x.first) == kv::Keymap_ ? keymaps : sounds).insert(x);
+            for (auto& [path, o] : { std::pair{ library::RomSounds, &sounds }, { library::RomKeymaps, &keymaps } }) if (!library.bank(path)) library.put(library.createBank(path.substr(0, path.size() - 4)), *o);
+        } catch (const std::exception& e) { DBG(e.what()); juce::ignoreUnused(e); }
+        adding_ = false; sendChangeMessage(); });
+}
 void SharedLibrary::open(const juce::File& f) {
-    if (thread_.joinable()) thread_.join();
+    for (auto* t : { &rom_, &thread_ }) if (t->joinable()) t->join();
     ready_ = false; done_ = all_ = 0;
     thread_ = std::thread([this, path = pathOf(f)] { juce::String e; try { library.open(path, [this](int d, int a) { done_ = d; all_ = a; }); } catch (const std::exception& x) { e = juce::String::fromUTF8(x.what()); } error_ = e; ready_ = true; sendChangeMessage(); });
 }
@@ -72,7 +82,13 @@ void K2VastProcessor::setLibraryFolder(const juce::File& f) { settings().setValu
 
 void K2VastProcessor::notify(int w) { what_ |= w; triggerAsyncUpdate(); }
 void K2VastProcessor::changeListenerCallback(juce::ChangeBroadcaster*) { notify(2); takePending(); }
-void K2VastProcessor::handleAsyncUpdate() { takePending(); int w = what_.exchange(0); if (w && windowUpdate) windowUpdate(w); }
+void K2VastProcessor::handleAsyncUpdate() { takePending(); int w = what_.exchange(0);
+#if !K2VAST_TESTS
+    // once for each library. A user who deletes these banks does not get them again.
+    if (auto s = host_.status().state; (s == player::Host::State::Ready || s == player::Host::State::Loading) && shared_->ready() && !shared_->addingRomSounds()) {
+        auto f = libraryFolder().getFullPathName(); if (settings().getValue("romSoundsIn") != f) { settings().setValue("romSoundsIn", f); shared_->addRomSounds(romFolder(), settings_->folder); } }
+#endif
+    if (w && windowUpdate) windowUpdate(w); }
 void K2VastProcessor::Watch::timerCallback() {
     if (int n = p.host_.status().number; n != p.engineNumber_) { p.engineNumber_ = n; if (int f = p.host_.latency(); f != p.getLatencySamples()) p.setLatencySamples(f); p.notify(4); }
 }

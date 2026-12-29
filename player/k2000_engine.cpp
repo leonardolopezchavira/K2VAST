@@ -6,9 +6,11 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include "app/engine.h"
 #include "app/rom_id.h"
+#include "core/keymap_edit.h"
 #include "core/sysex.h"
 #include "k2/buttons.h"
 #include "planner.h"
@@ -93,6 +95,19 @@ public:
         r.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); return r;
     }
 
+    /** a program, setup or keymap in the memory; nullptr if there is none */
+    ObjectPtr read(int hash) {
+        std::lock_guard<std::mutex> one(loading_), l(use_); machine().quiet = true; ObjectPtr o; auto info = ask(sysex::dir(0, hash), { sysex::Info });
+        if (int size = info->size; size > 0) {
+            std::string name = info->name; while (!name.empty() && (name.back() == ' ' || !name.back())) name.pop_back();
+            if (hashType(hash) == Keymap_) size = keymapSize(part(hash, 0, 28)); // DIR does not know the size of a keymap in the ROM
+            Bytes d; while (int(d.size()) < size) { auto p = part(hash, int(d.size()), std::min(256, size - int(d.size()))); d.insert(d.end(), p.begin(), p.end()); }
+            if (hashType(hash) != Program_) { std::vector<std::string> w; o = makeObject(hash, name, d, w); if (auto k = as<Keymap>(o); k && k->method == 0x17) { auto c = std::make_shared<Keymap>(*k); keymap::pack(*c); o = c; } }
+            else { if ((d.size() - 48) % 224 == 0) d.insert(d.end(), 2, 0); if (auto s = sysex::fileSegments(d)) o = std::make_shared<Program>(hash, name, *s); }
+        }
+        machine().quiet = false; return o;
+    }
+
     void setVolume(float v, float b) override { volume_ = v; boost_ = b; }
     void midi(const uint8_t* d, int n) override {
         if (n < 1 || n > 3) { if (n > 3 && use_.try_lock()) { if (!inSetup_) engine_->midi(d, n); use_.unlock(); } return; }
@@ -152,6 +167,11 @@ private:
         }
         throw Error("The K2000 system did not answer.");
     }
+    Bytes part(int hash, int at, int n) {
+        for (int i = 0; i < 3; ++i) if (auto r = ask(sysex::dump(0, hash, at, n), { sysex::Load, sysex::Dnak }); r->ok && r->offset == at && int(r->data.size()) == n) return r->data;
+        throw Error("The K2000 system did not send an object.");
+    }
+    static int keymapSize(const Bytes& h) { std::set<int> l; for (size_t i = 0; i < 8; ++i) l.insert((h[12 + 2 * i] << 8 | h[13 + 2 * i]) + 2 * int(i)); return 28 + 768 * int(l.size()); }
     void write(const Item& i) {
         auto r = ask(sysex::write(0, i.hash, i.name.empty() ? "K2VAST" : i.name, i.data), { sysex::Info, sysex::Dack, sysex::Dnak });
         if (r->msg == sysex::Dnak) throw Refused("The K2000 system did not take \"" + i.name + "\" (code " + std::to_string(r->code) + ").");
@@ -208,6 +228,13 @@ private:
     bool inSetup_ = false; std::array<uint8_t, 128> held_{};
     struct Short { uint8_t data[3]; int size; }; std::array<Short, 512> wait_; int waiting_ = 0; // audio thread
 };
+}
+Objects builtInObjects(const RomSet& roms, const Bytes& factory) {
+    // engines side by side, on up to half of the processor cores
+    Objects all; std::mutex lock; std::string wrong; std::atomic<int> next{ 0 }; const int types[] = { Program_, Setup_, Keymap_ }; auto work = [&] {
+        try { K2000Engine e(roms, factory); for (int n; (n = next++) < 3 * 999;) if (auto o = e.read(makeHash(n / 3 + 1, types[n % 3]))) { std::lock_guard<std::mutex> l(lock); all[o->hash] = o; } }
+        catch (const std::exception& x) { std::lock_guard<std::mutex> l(lock); wrong = x.what(); } };
+    std::vector<std::thread> more; for (unsigned i = 0; i + 1 < std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u); ++i) more.emplace_back(work); work(); for (auto& t : more) t.join(); if (!wrong.empty()) throw Error(wrong); return all;
 }
 std::unique_ptr<SoundEngine> makeK2000Engine(const RomSet& roms, const Bytes& factory) { return std::make_unique<K2000Engine>(roms, factory); }
 }
