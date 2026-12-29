@@ -50,7 +50,7 @@ std::optional<Answer> parse(const Bytes& m) {
 }
 std::array<uint8_t, 4> selectProgram(int c, int id) { auto s = uint8_t(0xc0 | c); return { s, uint8_t(100 + id / 100), s, uint8_t(id % 100) }; }
 
-Bytes programBytes(const Program& p) {
+Bytes programBytes(const Program& p, bool unused) {
     if (p.segments.empty() || p.segments[0].tag != 8) throw Error("Program \"" + p.name + "\" cannot be played: its data is not known.");
     std::vector<std::vector<const Segment*>> parts(1); for (auto& s : p.segments) { if (s.tag == 9) parts.emplace_back(); parts.back().push_back(&s); }
     bool old = p.segments[0].data[0] == 1, globals = p.segments[0].data[2] & 4; Bytes out;
@@ -59,7 +59,7 @@ Bytes programBytes(const Program& p) {
         for (auto s : parts[i]) if (std::none_of(order.begin(), order.end(), [&](auto& o) { return o.first == tagOf(s); })) throw Error("Program \"" + p.name + "\" has a part (" + std::to_string(s->tag) + ") that the K2000 does not know.");
         for (auto [tag, len] : order) {
             const Segment* s = nullptr; for (auto x : parts[i]) if (tagOf(x) == tag) { s = x; break; }
-            out.push_back(uint8_t(tag)); Bytes d(static_cast<size_t>(len)); if (s && !(shared(tag) && globals == (i > 0))) d = s->data;
+            out.push_back(uint8_t(tag)); Bytes d(static_cast<size_t>(len)); if (s && (unused || !(shared(tag) && globals == (i > 0)))) d = s->data;
             out.insert(out.end(), d.begin(), d.end());
         }
     }

@@ -43,6 +43,17 @@ Both synths played the same notes with 1,495 programs and 753 setups of five ROM
 
 `tests/reborn` has the programs for this comparison. Stage 2 will be compared in the same way.
 
+## Stage 2, the new engine
+
+Step 1 of 8, the preparation, is done. The new engine makes no sound yet, and K2VAST plays with the original system as before.
+
+- **Factory sounds from the files:** `core/setup_rom` reads the programs, setups, keymaps, samples and effects of a setup ROM without starting the original system. For all five versions they are byte for byte the same as the ones that the running system shows. The library now gets them in this way, in less than a second for all versions instead of more than a minute.
+- **Recorder:** `player/chip_log` gives every value that the original system writes to the sound chips and the effects unit, with its time. `tools/chip_log.cpp` writes it to a file.
+- **What to build first:** `tools/rom_usage.cpp` counts what the factory sounds use: 27 of the 31 algorithms, 60 of the 62 DSP functions, 41 of the 51 FUN equations and 20 of the 27 effect types.
+- **ROM files:** each engine has its own list of the files that it needs. The new engine starts without any.
+- **Switch:** with the environment variable `K2VAST_ENGINE=new`, K2VAST starts the new engine. It is only for tests.
+- **Load of the present engine:** with 24 voices and an effect, 26 to 42% of a core of the Linux test computer (seven programs of setup ROM 6.0 or K2VX 5.00, 2.1 GHz Xeon).
+
 ## Not done yet
 
 - An Apple developer signature.

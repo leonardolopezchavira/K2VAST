@@ -9,7 +9,7 @@ int main(int argc, char** argv) {
     if (argc < 3) { printf("rom_presets <folder with ROM files> <output folder>\n"); return 1; }
     try {
         std::filesystem::path out = argv[2]; std::filesystem::create_directories(out); std::string list = "Bank\tType\tNumber\tName\n";
-        player::romBanks(argv[1], out, [&](const std::string& name, const Objects& o) {
+        player::romBanks(argv[1], [&](const std::string& name, const Objects& o) {
             std::map<std::string, int> n; for (auto& [h, x] : o) { ++n[typeName(h)]; list += name + "\t" + typeName(h) + "\t" + std::to_string(hashID(h)) + "\t" + x->name + "\n"; }
             library::writeFileBytes(out / (name + ".krz"), writeFile(o, false)); printf("%s:", name.c_str()); for (auto& [t, k] : n) printf(" %d %s", k, t.c_str()); printf("\n"); fflush(stdout); });
         library::writeFileBytes(out / "Presets.txt", Bytes(list.begin(), list.end()));

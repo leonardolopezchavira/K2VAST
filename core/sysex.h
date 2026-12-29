@@ -19,8 +19,8 @@ std::optional<Answer> parse(const Bytes&);
 /** the two program changes that select a program from 0 to 999 */
 std::array<uint8_t, 4> selectProgram(int channel, int id);
 
-/** the bytes of a program in the form of the K2000, which has all segments */
-Bytes programBytes(const Program&);
+/** the bytes of a program in the form of the K2000, which has all segments. unused: also with the data of segments that Globals switches off */
+Bytes programBytes(const Program&, bool unused = false);
 /** the segments of a program that the K2000 sent, without the unused ones, as in a file */
 std::optional<std::vector<Segment>> fileSegments(const Bytes&);
 /** true if the object has all the data that it needs from the sample memory */

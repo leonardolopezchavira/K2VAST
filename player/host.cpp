@@ -1,8 +1,10 @@
 #include "host.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include "library/library.h"
 #include "planner.h"
+#include "synth/synth.h"
 
 namespace kv::player {
 RomSet findRoms(const fs::path& folder) {
@@ -19,8 +21,8 @@ RomSet findRoms(const fs::path& folder) {
     return set;
 }
 namespace {
-RomSet romsIn(const fs::path& folder) {
-    RomSet roms = findRoms(folder); auto missing = roms.missing();
+RomSet romsIn(const fs::path& folder, EngineKind kind) {
+    RomSet roms = findRoms(folder); auto missing = roms.missing(kind);
     if (!missing.empty()) { std::string t = "Not in this folder: "; for (size_t i = 0; i < missing.size(); ++i) t += (i ? ", " : "") + missing[i]; throw Error(t); }
     return roms;
 }
@@ -33,14 +35,18 @@ Bytes memoryOf(const RomSet& roms, const fs::path& cache, const std::function<vo
     return memory;
 }
 std::unique_ptr<SoundEngine> makeOriginal(const fs::path& folder, const fs::path& cache, const std::function<void(const std::string&)>& says) {
-    says("Reading the ROM files"); auto roms = romsIn(folder); auto memory = memoryOf(roms, cache, says);
+    says("Reading the ROM files"); auto roms = romsIn(folder, EngineKind::Original); auto memory = memoryOf(roms, cache, says);
     says("Starting the K2000 system"); return makeK2000Engine(roms, memory);
 }
+std::unique_ptr<SoundEngine> makeNew(const fs::path& folder, const fs::path&, const std::function<void(const std::string&)>& says) {
+    says("Reading the ROM files"); auto roms = romsIn(folder, EngineKind::New); return synth::makeSynth();
 }
-void romBanks(const fs::path& folder, const fs::path& cache, const std::function<void(const std::string&, const Objects&)>& bank) {
-    auto roms = romsIn(folder); Objects first; bool playing = true; const std::map<std::string, std::string> names{ { "3.87C-VX", "K2VX 5.00" }, { "3.87C-6.0", "Setup 6.0" }, { "3.87C-1.2TS", "Setup 1.2" }, { "3.87C-1.0", "Setup 1.0 Orchestral" }, { "1.0C", "First K2000 1.0C" } };
+}
+EngineKind engineKind() { auto* e = std::getenv("K2VAST_ENGINE"); return e && std::string(e) == "new" ? EngineKind::New : EngineKind::Original; }
+void romBanks(const fs::path& folder, const std::function<void(const std::string&, const Objects&)>& bank) {
+    auto roms = findRoms(folder); Objects first; bool playing = true; const std::map<std::string, std::string> names{ { "3.87C-VX", "K2VX 5.00" }, { "3.87C-6.0", "Setup 6.0" }, { "3.87C-1.2TS", "Setup 1.2" }, { "3.87C-1.0", "Setup 1.0 Orchestral" }, { "1.0C", "First K2000 1.0C" } };
     for (auto& v : roms.versions()) { // a copy, because use() changes the order
-        roms.use(v); auto all = builtInObjects(roms, memoryOf(roms, cache, [](const std::string&) {})); Objects out; std::function<void(const Object&)> own = [&](const Object& o) {
+        roms.use(v); auto all = setupObjects(roms); Objects out; std::function<void(const Object&)> own = [&](const Object& o) {
             for (int h : uses(o)) { auto i = all.find(h); if (i == all.end() || hashType(h) == Program_) continue;
                 auto was = first.find(h); auto same = [&] { return was != first.end() && was->second->body() == i->second->body(); };
                 size_t n = out.size(); own(*i->second); // a keymap that uses a sample of its own is one of its own, too
@@ -54,7 +60,7 @@ void romBanks(const fs::path& folder, const fs::path& cache, const std::function
         Objects fx; for (auto& [h, o] : all) if (hashType(h) == Effect_) fx[h] = o; bank(playing ? "K2000 Effects" : (n == names.end() ? v : n->second) + " Effects", fx); playing = false;
     }
 }
-Host::Host(fs::path cache, Maker maker) : cache_(std::move(cache)), maker_(maker ? std::move(maker) : makeOriginal) { status_.text = "Choose the folder with your K2000 ROM files."; thread_ = std::thread([this] { run(); }); }
+Host::Host(fs::path cache, Maker maker) : cache_(std::move(cache)), maker_(maker ? std::move(maker) : engineKind() == EngineKind::New ? Maker(makeNew) : Maker(makeOriginal)) { status_.text = "Choose the folder with your K2000 ROM files."; thread_ = std::thread([this] { run(); }); }
 Host::~Host() { { std::lock_guard<std::mutex> l(lock_); stop_ = true; } work_.notify_all(); thread_.join(); }
 void Host::setRoms(const fs::path& f) { { std::lock_guard<std::mutex> l(lock_); newRoms_ = f; status_.state = State::Starting; ++status_.number; } work_.notify_all(); }
 fs::path Host::roms() const { std::lock_guard<std::mutex> l(lock_); return newRoms_ ? *newRoms_ : roms_; }

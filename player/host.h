@@ -16,7 +16,7 @@ public:
     enum class State { NoFolder, Starting, NoRoms, Ready, Loading, Failed };
     struct Status { State state = State::NoFolder; std::string text; std::vector<std::string> problems; double milliseconds = 0; int64_t sampleBytes = 0; int number = 0; };
 
-    /** cache: a folder for the factory memory. maker: for tests; without it, the original K2000 system */
+    /** cache: a folder for the factory memory. maker: for tests; without it, the engine of engineKind() */
     explicit Host(fs::path cache, Maker maker = {});
     ~Host();
     void setRoms(const fs::path& folder);
@@ -49,8 +49,10 @@ private:
     std::thread thread_;
 };
 /** Reads the presets of each setup ROM in a folder. bank gets a name and the objects: first the ones of the setup ROM that plays,
-    and its keymaps, then the same of the other versions, with the effects, keymaps and samples that only they have, and all effects of each version. For another thread: about 10 seconds for each version */
-void romBanks(const fs::path& folder, const fs::path& cache, const std::function<void(const std::string& name, const Objects&)>& bank);
+    and its keymaps, then the same of the other versions, with the effects, keymaps and samples that only they have, and all effects of each version. It needs only the files of the setup ROMs */
+void romBanks(const fs::path& folder, const std::function<void(const std::string& name, const Objects&)>& bank);
+/** The original system, unless the environment variable K2VAST_ENGINE is "new". This is only for tests of the new engine. */
+EngineKind engineKind();
 /** the ROM files in a folder and one level below */
 RomSet findRoms(const fs::path& folder);
 }
