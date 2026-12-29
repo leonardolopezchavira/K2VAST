@@ -329,9 +329,9 @@ static ObjectPtr parseObject(Reader& r, std::vector<std::string>& warnings) {
     if (size - ofs - 4 < 0) throw Error("Corrupt object at byte " + std::to_string(start));
     return makeObject(hash, name, r.bytes(size_t(size - ofs - 4)), warnings);
 }
-File readFile(const uint8_t* data, size_t size, bool objectsOnly) {
+KrzFile readFile(const uint8_t* data, size_t size, bool objectsOnly) {
     if (size < 36 || std::string(data, data + 4) != "PRAM") throw Error("Not a K2x00 file (the file does not start with \"PRAM\").");
-    File f; auto& warnings = f.warnings; Reader r{ data, size, 4 };
+    KrzFile f; auto& warnings = f.warnings; Reader r{ data, size, 4 };
     f.soundStart = r.s32(); r.pos += 24;
     int64_t block = r.s32(); size_t pos = r.pos;
     while (block < 0) {

@@ -26,3 +26,7 @@ dist/
 .vs/
 __pycache__/
 *.log
+*.dat
+*.zip
+*.u[0-9]*
+*.eep

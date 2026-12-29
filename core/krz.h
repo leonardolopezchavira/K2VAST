@@ -174,10 +174,10 @@ public:
 };
 
 using Objects = std::map<int, ObjectPtr>;
-struct File { Objects objects; std::vector<std::string> warnings; int32_t soundStart = 0; };
+struct KrzFile { Objects objects; std::vector<std::string> warnings; int32_t soundStart = 0; };
 /** objectsOnly: leave out the sound. Then the data can be only the first part of the file. */
-File readFile(const uint8_t* data, size_t size, bool objectsOnly = false);
-inline File readFile(const Bytes& b, bool objectsOnly = false) { return readFile(b.data(), b.size(), objectsOnly); }
+KrzFile readFile(const uint8_t* data, size_t size, bool objectsOnly = false);
+inline KrzFile readFile(const Bytes& b, bool objectsOnly = false) { return readFile(b.data(), b.size(), objectsOnly); }
 /** one object in the form that it has in a file; nameMax 0 is no limit */
 Bytes serialize(const Object&, int nameMax = 0, const Bytes* body = nullptr);
 /** forK2000: leave out what only a K2500 or K2600 knows, and limit names to 16 characters */

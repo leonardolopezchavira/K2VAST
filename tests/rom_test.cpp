@@ -1,0 +1,31 @@
+// The original K2000 system with real ROM files. They are not in the repository: rom_test <folder with the ROM files> <folder to keep the factory memory>
+#include <chrono>
+#include "library/library.h"
+#include "objects.h"
+#include "player/host.h"
+#include "test.h"
+using namespace kv; using namespace objects; using Clock = std::chrono::steady_clock;
+static double since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
+int main(int argc, char** argv) {
+    if (argc < 3) { printf("No ROM folder, so nothing is tested.\n"); return 0; }
+    auto roms = player::findRoms(argv[1]); auto missing = roms.missing(); std::string m; for (auto& x : missing) m += x + "; "; same("missing ROM files", m, ""); printf("version %s\n", roms.version().c_str()); if (!missing.empty()) return 1;
+    std::filesystem::create_directories(argv[2]); auto file = std::filesystem::path(argv[2]) / ("factory-" + roms.version() + ".nv"); Bytes memory; auto t = Clock::now();
+    if (std::filesystem::exists(file)) memory = library::readFileBytes(file); else { memory = player::factoryMemory(roms); library::writeFileBytes(file, memory); printf("factory memory: %.0f ms\n", since(t)); }
+    t = Clock::now(); auto e = player::makeK2000Engine(roms, memory); e->prepare(48000); printf("start: %.0f ms, latency %d frames\n", since(t), e->latency());
+    std::vector<float> l, r; double cpu = 0, made = 0; auto run = [&](double seconds) { auto c = Clock::now(); l.clear(); r.clear(); int n = int(seconds * 48000); while (n > 0) { float a[256], b[256]; float* out[10] = { a, b }; int k = std::min(n, 256); e->render(out, k); l.insert(l.end(), a, a + k); r.insert(r.end(), b, b + k); n -= k; } cpu += since(c); made += seconds * 1000; };
+    auto midi = [&](std::initializer_list<int> d) { uint8_t b[3]; int n = 0; for (int x : d) b[n++] = uint8_t(x); e->midi(b, n); };
+    auto rms = [&](size_t from = 0) { double s = 0; for (size_t i = from; i < l.size(); ++i) s += double(l[i]) * l[i] + double(r[i]) * r[i]; return std::sqrt(s / double(2 * (l.size() - from))); };
+    auto pitch = [&] { std::vector<double> x; for (size_t i = l.size() / 2; i < l.size(); ++i) x.push_back(l[i] + r[i]); double best = 0, at = 0; auto f = [&](double hz) { double a = 0, b = 0; for (size_t i = 0; i < x.size(); ++i) { double w = .5 - .5 * std::cos(2 * M_PI * double(i) / double(x.size())), p = 2 * M_PI * hz * double(i) / 48000; a += w * x[i] * std::cos(p); b += w * x[i] * std::sin(p); } return a * a + b * b; }; for (double hz = 60; hz < 2500; hz *= 1.004) if (double v = f(hz); v > best) { best = v; at = hz; } for (double d = .003; d > .0001; d /= 2) for (double q : { at * (1 - d), at * (1 + d) }) if (double v = f(q); v > best) { best = v; at = q; } return at; };
+    auto cents = [](double a, double b) { return 1200 * std::log2(a / b); }; auto tuned = [&](const char* n, double hz) { double p = pitch(); ok(n, std::abs(cents(p, hz)) < 8, std::to_string(p) + " Hz, not " + std::to_string(hz)); };
+    auto load = [&](const char* n, const ObjectPtr& o, const Objects& b) { auto x = e->load(o, b); std::string p; for (auto& q : x.problems) p += q + " "; printf("       %-34s %7.1f ms%s\n", n, x.milliseconds, x.restarted ? " (restarted)" : ""); ok(n, x.ok && p.empty(), p); return x.milliseconds; };
+    run(.5); auto b = bank({ sine(200, 440, 2), keys(200, 200), program(200, 200), sine(201, 660, 2), keys(201, 201), program(201, 201) }); int P0 = makeHash(200, Program_), P1 = makeHash(201, Program_);
+    load("own samples", b.at(P0), b); run(.3); double quiet = rms(); midi({ 0x90, 60, 100 }); run(1); printf("       level %.3f, before %.6f\n", rms(4800), quiet); ok("it sounds", rms(4800) > .01 && quiet < .002); tuned("C4 plays the sample at its pitch", 440); midi({ 0x90, 72, 100 }); midi({ 0x80, 60, 0 }); run(1); tuned("an octave higher", 880); midi({ 0x80, 72, 0 }); run(1.5);
+    midi({ 0x90, 60, 100 }); run(.3); load("the next program, with a held key", b.at(P1), b); run(.8); printf("       held key after the load: %.4f\n", rms(4800)); midi({ 0x80, 60, 0 }); run(1); midi({ 0x90, 60, 100 }); run(1); tuned("the other sample", 660); midi({ 0x80, 60, 0 }); run(1);
+    double again = load("a program that is there already", b.at(P0), b); ok("this is quick", again < 200, std::to_string(again)); auto p = as<Program>(b.at(P0));
+    double worst = 0; for (int i = 1; i <= 8; ++i) { auto q = prog::set(p, 0, prog::field("pitch", "coarse"), i); auto x = e->load(q, b); worst = std::max(worst, x.milliseconds); } printf("       an edit: at most %.1f ms\n", worst); midi({ 0x90, 60, 100 }); run(1); tuned("8 semitones higher after the edits", 440 * std::pow(2, 8 / 12.)); midi({ 0x80, 60, 0 }); run(1);
+    for (int km : { 1, 5, 163 }) { auto q = program(210, km); load(("built-in keymap " + std::to_string(km)).c_str(), q, {}); midi({ 0x90, 60, 100 }); run(1); ok("it sounds", rms() > .003, std::to_string(rms())); if (km == 163) { tuned("the built-in sine is C4", 261.63); midi({ 0xe0, 0, 127 }); run(1); tuned("the pitch wheel", 261.63 * std::pow(2, 2 / 12.)); midi({ 0xe0, 0, 64 }); } midi({ 0x80, 60, 0 }); run(1); }
+    Objects big = bank({ sine(300, 440, 47), keys(300, 300), program(300, 300) }); double ms = load("4 MB of samples", big.at(makeHash(300, Program_)), big); ok("less than a second", ms < 1000); midi({ 0x90, 60, 100 }); run(1); tuned("and it plays", 440); midi({ 0x80, 60, 0 }); run(1);
+    auto k = b.at(makeHash(201, Keymap_)); load("a keymap by itself", k, b); midi({ 0x90, 60, 100 }); run(1); tuned("it plays", 660); midi({ 0x80, 60, 0 }); run(1);
+    auto s = kv::setup::newSetup(200, "Split", { 200, 201 }); s = kv::setup::setKeys(s, 0, 0, 59); s = kv::setup::setKeys(s, 1, 60, 127); load("a setup", s, b); midi({ 0x90, 48, 100 }); run(1); tuned("its low zone", 220); midi({ 0x80, 48, 0 }); run(1); midi({ 0x90, 60, 100 }); run(1); tuned("its high zone", 660); midi({ 0x80, 60, 0 }); run(1); load("back to a program", b.at(P0), b); midi({ 0x90, 60, 100 }); run(1); tuned("it plays", 440); midi({ 0x80, 60, 0 });
+    run(3); printf("       silence at the end %.6f; %.1f times faster than real time\n", rms(48000), made / cpu); player::Screen sc; ok("the display", e->screen(sc) && sc.pixels.size() == 1920); printf("%d failures\n", failures); return failures != 0;
+}
