@@ -75,7 +75,25 @@ private:
     void button(const String& n, std::function<void()> f) { auto b = std::make_unique<ScreenButton>(n); b->onClick = [this, f] { f(); repaint(); }; addAndMakeVisible(*b); buttons_.push_back(std::move(b)); }
     K2VastProcessor& p_; std::unique_ptr<ui::Cards> cards_; std::vector<std::unique_ptr<ScreenButton>> buttons_;
 };
+/** the other settings of Master and MIDI mode that mean something in a synth without a disk and without a MIDI output */
+class MasterSheet : public Sheet {
+public:
+    MasterSheet(K2VastProcessor& p, ui::Screen& s, std::function<void()> c) : Sheet("Master and MIDI", std::move(c)), p_(p) {
+        auto pick = [this](const String& n, std::initializer_list<const char*> l, int start = 0) { ui::Cell x; x.id = x.label = x.brief = n; auto v = std::make_shared<int>(start); std::vector<String> names(l.begin(), l.end()); x.get = [v] { return *v; }; x.limits = [n = int(l.size())] { return std::pair{ 0, n - 1 }; }; x.set = [this, v](int k) { *v = k; repaint(); }; x.text = [names](int k) { return names[size_t(jlimit(0, int(names.size()) - 1, k))]; }; if (names[0] == "Off") { x.toggle = true; x.limits = [] { return std::pair{ 0, 1 }; }; x.text = [](int k) { return String(k ? "On" : "Off"); }; } else x.options = [names] { std::vector<look::Option> o; for (size_t i = 0; i < names.size(); ++i) o.push_back({ int(i), names[i], "", false }); return o; }; return x; };
+        auto num = [this](const String& n, int start) { ui::Cell x; x.id = x.label = x.brief = n; auto v = std::make_shared<int>(start); x.get = [v] { return *v; }; x.limits = [] { return std::pair{ 0, 127 }; }; x.set = [this, v](int k) { *v = k; repaint(); }; x.text = [](int k) { return String(k); }; return x; };
+        cards_ = std::make_unique<ui::Cards>(s, std::vector<ui::Cards::Card>{
+            { "Outputs", { pick("Out A to Mix", { "Stereo", "Mono" }), pick("Out B to Mix", { "Stereo", "Mono" }), pick("Out A to effect", { "L+R", "L only" }) } },
+            { "MIDI receive", { pick("Channel", { "All" }), pick("All notes off", { "Normal", "Ignore" }), pick("Bend smooth", { "Off", "On" }, 1), pick("Program change", { "Extended" }), pick("Bank select", { "Ctl 32" }) } },
+            { "Channel", { num("Volume", 127), num("Pan", 64), pick("Out pair", { "Prog" }), pick("Out gain", { "Prog" }), pick("Volume lock", { "Off" }), pick("Pan lock", { "Off" }), pick("Program lock", { "Off" }) } },
+            { "Controllers (in programs)", { pick("Mod wheel", { "MWheel" }), pick("Foot switch 1", { "Sustain" }), pick("Foot switch 2", { "SostPd" }), pick("Control pedal", { "Foot" }), pick("Data slider", { "Data" }), pick("Pressure", { "MPress" }) } } }, 250); addAndMakeVisible(*cards_);
+        for (auto* n : { "Tuning and Response", "Everything Standard" }) { auto b = std::make_unique<ScreenButton>(n); addAndMakeVisible(*b); buttons_.push_back(std::move(b)); }
+    }
+    void lay(Rectangle<int> r) override { auto b = r.removeFromTop(28); int x = b.getX(); for (auto& k : buttons_) { int w = k->bestWidth(); k->setBounds(x, b.getY(), w, 28); x += w + 6; } r.removeFromTop(12); cards_->setBounds(r.withHeight(jmin(r.getHeight(), cards_->heightFor(r.getWidth())))); }
+private:
+    K2VastProcessor& p_; std::unique_ptr<ui::Cards> cards_; std::vector<std::unique_ptr<ScreenButton>> buttons_;
+};
 }
+std::unique_ptr<Sheet> masterSheet(K2VastProcessor& p, ui::Screen& s, std::function<void()> c) { return std::make_unique<MasterSheet>(p, s, std::move(c)); }
 std::unique_ptr<Sheet> tuningSheet(K2VastProcessor& p, ui::Screen& s, std::function<void()> c) { return std::make_unique<TuningSheet>(p, s, std::move(c)); }
 std::unique_ptr<Sheet> settingsSheet(K2VastProcessor& p, std::function<void()> c, std::function<void(const String&)> a) { return std::make_unique<SettingsSheet>(p, std::move(c), std::move(a)); }
 std::unique_ptr<Sheet> copySheet(K2VastProcessor& p, std::function<void()> c, std::function<void(const String&)> s) { return std::make_unique<CopySheet>(p, std::move(c), std::move(s)); }
