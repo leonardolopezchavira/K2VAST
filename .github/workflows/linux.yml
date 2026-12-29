@@ -1,0 +1,16 @@
+# The tests of the objects, the library and the player. No ROMs and no JUCE are needed.
+name: Linux tests
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '*.md']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build && cmake --build build --parallel 4
+      - run: for t in planner_test library_test session_test; do build/tests/$t; done

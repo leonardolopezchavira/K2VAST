@@ -1,0 +1,37 @@
+# Builds the app and the plug-ins for Apple Silicon, and runs the tests that need no ROMs. The ROMs are never here.
+name: macOS
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '*.md']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    # GitHub often has no free Apple Silicon Mac. An Intel one makes the same arm64 archive; the tests run the Intel half.
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive
+        run: BUILD=build-app tools/dist-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: K2VAST-macos
+          path: dist/*.zip
+          if-no-files-found: error
+      - name: Tests
+        run: |
+          cmake --build build-app --parallel "$(sysctl -n hw.ncpu)" --target planner_test library_test session_test k2vast_app_tests
+          for t in planner_test library_test session_test; do "build-app/tests/$t"; done
+          "$(find build-app -name k2vast_app_tests -type f -perm +111 | head -1)"
+      - name: The Audio Unit in Apple's own test
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          ditto build-app/app/K2VAST_artefacts/Release/AU/K2VAST.component ~/Library/Audio/Plug-Ins/Components/K2VAST.component
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu K2vs K2va
