@@ -158,7 +158,7 @@ void Screen::refresh(bool force) {
 }
 void Screen::layoutPage() { if (!page_) return; int w = view_.getWidth(), h = page_->heightFor(w); if (h > view_.getHeight()) { w -= 14; h = page_->heightFor(w); } page_->setSize(w, jmax(h, view_.getHeight())); }
 void Screen::resized() {
-    auto r = getLocalBounds(); if (picker_) picker_->setBounds(r); if (!whole_) { auto t = r.removeFromTop(36); int x = 0; for (auto& b : tabs_) { b->setBounds(x, 0, 150, 40); x += 156; } r = r.reduced(20, 0).withTrimmedTop(58).withTrimmedBottom(14); ignoreUnused(t); }
+    auto r = getLocalBounds(); if (picker_) placePicker(); if (!whole_) { auto t = r.removeFromTop(36); int x = 0; for (auto& b : tabs_) { b->setBounds(x, 0, 150, 40); x += 156; } r = r.reduced(20, 0).withTrimmedTop(58).withTrimmedBottom(14); ignoreUnused(t); }
     view_.setBounds(r); layoutPage();
 }
 void Screen::paint(Graphics& g) {
@@ -169,7 +169,9 @@ void Screen::paint(Graphics& g) {
     if (!page_ && !picker_) { String why; if (auto q = as<Program>(o)) why = u8(prog::whyNotEditable(*q)); else if (auto k = as<Keymap>(o)) why = u8(kv::keymap::whyNotEditable(*k)); else why = u8(kv::setup::whyNotEditable(*o)); text(g, why, r.withTrimmedTop(20).withHeight(24), 15, ink::text); text(g, "It stays as it is, and you can still play, copy and export it.", r.withTrimmedTop(44).withHeight(24), 15, ink::text); }
 }
 void Screen::choose(const Cell& c) { choose(c.label, c.options(), c.get(), c.set); }
-void Screen::choose(const String& t, std::vector<Option> o, int now, std::function<void(int)> f) { closePicker(); picker_ = std::make_unique<Picker>(t, std::move(o), now, std::move(f), [this] { closePicker(); }); addAndMakeVisible(*picker_); picker_->setBounds(getLocalBounds()); picker_->ready(); }
-void Screen::closePicker() { if (!picker_) return; removeChildComponent(picker_.get()); later([old = std::shared_ptr<Picker>(std::move(picker_))] {}); repaint(); }
+void Screen::choose(const String& t, std::vector<Option> o, int now, std::function<void(int)> f) { closePicker(); picker_ = std::make_unique<Picker>(t, std::move(o), now, std::move(f), [this] { closePicker(); }); if (auto* over = getParentComponent(); over && !isVisible()) over->addAndMakeVisible(*picker_); /* a sheet such as Master and MIDI hides this screen */ else addAndMakeVisible(*picker_); placePicker(); picker_->toFront(false); picker_->ready(); }
+Component* Screen::chooser() const { return picker_.get(); }
+void Screen::placePicker() { picker_->setBounds(picker_->getParentComponent() == this ? getLocalBounds() : getBounds()); }
+void Screen::closePicker() { if (!picker_) return; if (auto* over = picker_->getParentComponent()) over->removeChildComponent(picker_.get()); later([old = std::shared_ptr<Picker>(std::move(picker_))] {}); repaint(); }
 bool Screen::keyPressed(const KeyPress& k) { if (k == KeyPress::escapeKey && picker_) { closePicker(); return true; } return false; }
 }

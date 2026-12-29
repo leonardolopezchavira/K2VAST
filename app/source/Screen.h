@@ -70,7 +70,7 @@ public:
     Screen(K2VastProcessor&); void paint(Graphics&) override; void resized() override; bool keyPressed(const KeyPress&) override;
     /** something changed: shows the new values, or makes the page again */
     void refresh(bool force = false);
-    void choose(const Cell&); void choose(const String& title, std::vector<Option>, int now, std::function<void(int)>); void closePicker();
+    void choose(const Cell&); void choose(const String& title, std::vector<Option>, int now, std::function<void(int)>); void closePicker(); Component* chooser() const; /* the open list of options, if any */
     void openTab(const String&); void later(std::function<void()> f) { MessageManager::callAsync([safe = SafePointer<Screen>(this), f] { if (safe) f(); }); }
     void say(const String& t) { if (message) message(t); } std::function<void(const String&)> message; std::function<void(const String&)> action;
     K2VastProcessor& p; Cells cells; kv::library::Session& session() { return p.session(); } kv::ObjectPtr object() { return p.session().focus(); }
@@ -81,7 +81,7 @@ public:
 private:
     String signature(); void buildTabs(); void layoutPage();
     struct Hold : Viewport { Hold() { setScrollBarsShown(true, false); getVerticalScrollBar().getProperties().set("screen", true); } } view_;
-    std::unique_ptr<Page> page_; std::unique_ptr<Picker> picker_; std::vector<std::unique_ptr<ScreenButton>> tabs_; String made_; std::map<int, String> lastTab_; /* the page that each type of object had last */ bool pending_ = false;
+    void placePicker(); std::unique_ptr<Page> page_; std::unique_ptr<Picker> picker_; std::vector<std::unique_ptr<ScreenButton>> tabs_; String made_; std::map<int, String> lastTab_; /* the page that each type of object had last */ bool pending_ = false;
     bool whole_ = false; // the page has its own frame
 };
 }
