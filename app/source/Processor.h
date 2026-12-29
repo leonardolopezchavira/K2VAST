@@ -45,6 +45,8 @@ public:
     /** the tuning and the answer to the keyboard. A project of a DAW keeps its own; a new one starts with the last one */
     void setResponse(const kv::player::Response&); kv::player::Response response() const { return host_.response(); }
     void panic() { panic_ = true; }
+    /** the loudest sample of a side since the last call */
+    float takePeak(int side) { return peak_[size_t(side)].exchange(0); }
     /** the window hears of each change: 1 the open sound, 2 the library, 4 the engine */
     std::function<void(int)> windowUpdate;
     bool isStandalone() const { return wrapperType == wrapperType_Standalone; }
@@ -74,7 +76,7 @@ private:
     juce::AudioProcessorValueTreeState params_;
     juce::RangedAudioParameter *volume_, *boost_; std::array<juce::RangedAudioParameter*, Controls> controls_{};
     std::array<std::atomic<float>, Controls> shown_{}; std::array<float, Controls> last_{}; std::array<uint8_t, 128> cc_{}; std::array<bool, 128> ccSet_{}; // the last value of each controller, for after a load
-    int bend_ = 8192, pressure_ = 0, loads_ = 0; std::atomic<bool> panic_{ false };
+    int bend_ = 8192, pressure_ = 0, loads_ = 0; std::atomic<bool> panic_{ false }; std::array<std::atomic<float>, 2> peak_{};
     juce::MidiKeyboardState keys_; juce::MidiBuffer in_;
     std::atomic<int> what_{ 0 }; int engineNumber_ = -1;
     std::mutex stateLock_; std::optional<Saved> pending_; std::shared_ptr<const kv::library::Snapshot> packedOf_; kv::Bytes packed_; // for the project of the DAW

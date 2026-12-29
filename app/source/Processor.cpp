@@ -135,6 +135,7 @@ void K2VastProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBu
     };
     for (const auto e : in_) { int at = juce::jmin(e.samplePosition, frames); if (at > done) play(at); send(e.data, e.numBytes); }
     if (done < frames) play(frames);
+    for (int c = 0; c < juce::jmin(2, audio.getNumChannels()); ++c) if (float x = audio.getMagnitude(c, 0, frames); x > peak_[size_t(c)].load()) peak_[size_t(c)] = x;
 }
 
 // ---------------------------------------------------------------- the project of a DAW: the parameters, and the complete sound with its samples

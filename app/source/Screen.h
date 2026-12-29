@@ -35,7 +35,7 @@ private:
 /** knobs, eight in a row */
 class Knobs : public Component {
 public:
-    Knobs(Screen&, std::vector<Cell>, int columns = 8); int heightFor(int width) const { ignoreUnused(width); return (int(cells_.size() + size_t(columns_) - 1) / columns_) * 122 - 8; } void resized() override;
+    Knobs(Screen&, std::vector<Cell>, int columns = 8); int heightFor(int width) const { ignoreUnused(width); return (int(cells_.size() + size_t(columns_) - 1) / columns_) * 86 - 8; } void resized() override;
 private:
     std::vector<std::unique_ptr<CellView>> cells_; int columns_;
 };
@@ -52,16 +52,16 @@ public:
     Picker(const String& title, std::vector<Option>, int now, std::function<void(int)> pick, std::function<void()> close); void paint(Graphics&) override; void resized() override; bool keyPressed(const KeyPress&) override; void ready();
 private:
     struct List : Component { Picker& o; explicit List(Picker& x) : o(x) {} void paint(Graphics&) override; void mouseUp(const MouseEvent&) override; void mouseMove(const MouseEvent&) override; void mouseExit(const MouseEvent&) override { o.over_ = -1; repaint(); } };
-    void filter(); void layout(); int at(Point<int>) const; void choose(int index);
-    String title_; std::vector<Option> all_; int now_, over_ = -1; std::function<void(int)> pick_; std::function<void()> close_;
+    Rectangle<int> box() const; void filter(); void layout(); int at(Point<int>) const; void choose(int index); void mouseDown(const MouseEvent& e) override { if (!box().contains(e.getPosition())) close_(); }
+    String title_; std::vector<Option> all_; int now_, over_ = -1, used_ = 0, tall_ = 660; std::function<void(int)> pick_; std::function<void()> close_;
     struct Row { int option; String head; Rectangle<int> area; }; std::vector<Row> rows_; List list_{ *this }; Viewport view_; look::ScreenEditor search_; ScreenButton cancel_{ "Cancel" };
 };
 
-/** one page. It is made again when the structure of the object changes; a changed value only paints it again. */
-class Page : public Component { public: explicit Page(Screen& s) : screen(s) {} virtual int heightFor(int width) = 0; /** parts one below the other */ void stack(std::unique_ptr<Component>, std::function<int(int)> height, int gap = 10); protected: Screen& screen; struct Part { std::unique_ptr<Component> c; std::function<int(int)> h; int gap; }; std::vector<Part> parts; };
+/** one page. It is made again when the structure of the object changes; a changed value only paints what looks different. */
+class Page : public Component { public: explicit Page(Screen& s) : screen(s) {} virtual int heightFor(int width) = 0; virtual void update(); /** parts one below the other */ void stack(std::unique_ptr<Component>, std::function<int(int)> height, int gap = 10); protected: Screen& screen; struct Part { std::unique_ptr<Component> c; std::function<int(int)> h; int gap; }; std::vector<Part> parts; };
 class Stack : public Page { public: using Page::Page; int heightFor(int w) override; void resized() override; };
 
-std::unique_ptr<Page> programPage(Screen&, const String& tab); std::unique_ptr<Page> keymapPage(Screen&); std::unique_ptr<Page> setupPage(Screen&); std::unique_ptr<Page> samplePage(Screen&); std::unique_ptr<Page> effectPage(Screen&); std::unique_ptr<Page> processPage(Screen&); std::unique_ptr<Page> quickPage(Screen&); /** the buttons to edit the effect of a program or setup, or a copy of a built-in one */ std::vector<Buttons::Item> effectButtons(Screen&, int stored, std::function<void(int)> use); std::unique_ptr<Page> actionsPage(Screen&); std::unique_ptr<Page> notesPage(Screen&);
+/** the editor of a program: everything on one page, which fills the window below the bar */ std::unique_ptr<Page> programPage(Screen&); std::unique_ptr<Page> keymapPage(Screen&); std::unique_ptr<Page> setupPage(Screen&); std::unique_ptr<Page> samplePage(Screen&); std::unique_ptr<Page> effectPage(Screen&); std::unique_ptr<Page> processPage(Screen&); std::unique_ptr<Page> quickPage(Screen&); /** the buttons to edit the effect of a program or setup, or a copy of a built-in one */ std::vector<Buttons::Item> effectButtons(Screen&, int stored, std::function<void(int)> use); std::unique_ptr<Page> actionsPage(Screen&); std::unique_ptr<Page> notesPage(Screen&);
 /** the wiring of an algorithm, small, for the list */
 void drawAlgorithm(Graphics&, Rectangle<float>, int number, Colour);
 
@@ -72,16 +72,16 @@ public:
     void refresh(bool force = false);
     void choose(const Cell&); void choose(const String& title, std::vector<Option>, int now, std::function<void(int)>); void closePicker();
     void openTab(const String&); void later(std::function<void()> f) { MessageManager::callAsync([safe = SafePointer<Screen>(this), f] { if (safe) f(); }); }
-    void say(const String& t) { if (message) message(t); } std::function<void(const String&)> message; std::function<void(const String&)> action; std::function<void(int, int)> range; // the light above the keys
+    void say(const String& t) { if (message) message(t); } std::function<void(const String&)> message; std::function<void(const String&)> action;
     K2VastProcessor& p; Cells cells; kv::library::Session& session() { return p.session(); } kv::ObjectPtr object() { return p.session().focus(); }
     // what the pages remember while they are made again
-    String tab = "Overview", envelope = "AMPENV"; int layer = 0, block = -1, subPage = 0, zone = 0, velocity = 0, key = 48, sound = 0; int lastHash = 0;
+    String tab = "Editor"; int layer = 0, section = 0, zone = 0, velocity = 0, key = 48, sound = 0; int lastHash = 0; bool showsProgram() const { return whole_; }
     /** the sample function: its range (frames), its values, and the second sound */
     struct Process { int function = 0, from = 0, to = -1, hash = 0, sound = -1; std::map<int, std::map<std::string, int>> values; kv::library::Ref second; bool clip = false; std::shared_ptr<kv::sample::Second> source; std::string name; std::shared_ptr<const kv::Sample> copied; } process;
 private:
     String signature(); void buildTabs(); void layoutPage();
     struct Hold : Viewport { Hold() { setScrollBarsShown(true, false); getVerticalScrollBar().getProperties().set("screen", true); } } view_;
     std::unique_ptr<Page> page_; std::unique_ptr<Picker> picker_; std::vector<std::unique_ptr<ScreenButton>> tabs_; String made_; std::map<int, String> lastTab_; /* the page that each type of object had last */ bool pending_ = false;
-    ScreenButton prev_, next_, solo_{ "Solo" }, mute_{ "Mute" }, compare_{ "Compare" }, back_{ "Back" };
+    bool whole_ = false; // the page has its own frame
 };
 }

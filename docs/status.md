@@ -1,10 +1,11 @@
 # Status
 
-Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keymaps, samples and effects, with the original K2000 operating system as its engine. It has been tested by programs, not yet by a person who plays it.
+Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keymaps, samples and effects, with the original K2000 operating system as its engine. It has been tested by programs, and a first time by a person who played it.
 
 ## What works
 
 - **Formats:** standalone app, VST3 and Audio Unit for Macs with Apple Silicon. The window and the plug-in also build on Linux, for the tests.
+- **One window:** the signal path of a program, its modulation sources, envelopes, effect and play controls are on one screen. A click on the name at the top opens the library over it.
 - **Library:** a folder of normal .krz files of any size. Search, tags, favorites, notes, copy between banks. K2VAST adds the programs, setups, keymaps and effects of every setup ROM that it finds, once.
 - **Import and export:** .krz, .k25 and .k26 files, WAV and AIFF samples; .krz files for a real K2000.
 - **Program editor:** all 31 algorithms and their functions, envelopes, LFOs, FUNs, layers, output, effect and common values, with undo and compare.
@@ -12,7 +13,7 @@ Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keym
 - **Effects:** all 27 types with their values. A built-in effect is edited as a copy.
 - **Quick Access banks:** ten programs or setups each.
 - **Tuning and Response:** tune, transpose, intonation, velocity map and pressure map.
-- **The original display:** the K2000 button shows the pages of the original system, for what has no page of its own yet.
+- **The original display:** "Original K2000 System" in the menu shows the pages of the original system, for what has no page of its own yet.
 
 ## Measured
 

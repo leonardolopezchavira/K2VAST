@@ -1,60 +1,65 @@
 #pragma once
-// Colors, fonts and the small controls. Two families: "hardware" parts look like a K2000VX with an indigo case, and the
-// "screen" parts look like the display of a K2000. All colors are here, so they are easy to change.
+// Colors, fonts and the small controls. All colors are here, so they are easy to change.
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <functional>
 #include <optional>
 #include <vector>
 
 namespace look {
-using juce::Colour; using juce::String; using juce::Graphics; using juce::Rectangle;
-struct Scheme { const char* name; Colour bg, line, text, mut, on, onText, head, headText, c1, c2, track, grid, wire, selected, selectedText; };
-const std::vector<Scheme>& schemes();
-/** the colors of the screen now */
-const Scheme& screen(); void setScreen(int); int screenIndex();
-
-namespace hw { // measured from a photo of an indigo K2VX
-const Colour caseTop{ 0xff33347a }, caseUpper{ 0xff24256a }, caseLower{ 0xff1e1f58 }, caseBottom{ 0xff181946 }, panelTop{ 0xff252d56 }, panelMid{ 0xff1d2345 }, panelBottom{ 0xff1a1f3f },
-    teal{ 0xff2f9a90 }, accent{ 0xff56c4bb }, label{ 0xffeef0f8 }, bg{ 0xff12152c }, row{ 0xff191c35 }, rowOn{ 0xff41459c }, well{ 0xff0d1022 }, line{ 0xff3a4270 }, text{ 0xffeceef8 }, mut{ 0xffaeb5d3 }, led{ 0xffff2f55 }, ledOff{ 0xff4a1420 };
+using juce::Colour; using juce::String; using juce::Graphics; using juce::Rectangle; using juce::Point; using juce::Path; using juce::Justification;
+namespace ink {
+const Colour back{ 0xff0f1012 }, bar{ 0xff212328 }, panel{ 0xff26282d }, panel2{ 0xff1d1f23 }, well{ 0xff17181c }, box{ 0xff121316 }, tile{ 0xff1f2126 }, line{ 0xff3a3d45 }, track{ 0xff4a4d56 }, button{ 0xff2d3037 }, text{ 0xffe9eaee }, mut{ 0xff9da1ab }, dim{ 0xff6b6f7a }, dark{ 0xff101113 }, chosen{ 0xff1f4d4b },
+    teal{ 0xff3fd0c4 }, pink{ 0xfff05fb5 }, orange{ 0xfff58a4b }, yellow{ 0xfff0c44c }, green{ 0xff62cf7a }, purple{ 0xffa58bff }; // the last five are the families of modulation sources
 }
-juce::Font dots(float h); juce::Font label(float h, bool bold = false); juce::Font sans(float h, bool bold = false);
-/** text for the display: all on one line, cut with ... */
-void text(Graphics&, const String&, Rectangle<float>, float h, Colour, juce::Justification = juce::Justification::centredLeft);
-void panel(Graphics&, Rectangle<float>, bool line = true); // the front panel, with its teal line
-void chassis(Graphics&, Rectangle<float>);
+/** the names that the pages use */
+struct Scheme { Colour bg, line, text, mut, on, onText, head, headText, c1, c2, track, grid; };
+const Scheme& screen();
 
-/** a black button of the instrument, with a red light if it is one of several */
-class HardButton : public juce::Button { public: HardButton(const String& t, bool light = false) : Button(t), light_(light) { setButtonText(t); setTooltip({}); } juce::Path icon; int bestWidth() const; void paintButton(Graphics&, bool, bool) override; private: bool light_; };
-/** a button on the screen */
-class ScreenButton : public juce::Button { public: explicit ScreenButton(const String& t = {}) : Button(t) { setButtonText(t); setMouseCursor(juce::MouseCursor::PointingHandCursor); } int icon = 0; float height = 12; bool plain = false; /* icon: -1 and 1 are arrows */ juce::Justification place = juce::Justification::centred; int bestWidth() const; void paintButton(Graphics&, bool, bool) override; };
-/** a button of the library list, in the case's colors */
-class SoftButton : public juce::Button { public: explicit SoftButton(const String& t) : Button(t) { setButtonText(t); } void paintButton(Graphics&, bool, bool) override; };
+enum Weight { Regular, Medium, Bold };
+juce::Font font(float size, Weight = Regular);
+float widthOf(const String&, const juce::Font&);
+void text(Graphics&, const String&, Rectangle<float>, float size, Colour, Justification = Justification::centredLeft, Weight = Regular);
+void panel(Graphics&, Rectangle<float>, Colour = ink::panel, float corner = 5);
+/** a picture of a curve, with a soft color below it */
+void curve(Graphics&, const Path&, float bottom, Colour, float width = 2);
+/** v and zero go from 0 to 1: the ring starts at zero */
+void knob(Graphics&, Point<float> centre, float radius, float v, float zero, Colour, bool big, bool enabled = true);
+Point<float> onKnob(Point<float> centre, float radius, float v);
+
+/** a button of a page */
+class ScreenButton : public juce::Button { public: explicit ScreenButton(const String& t = {}) : Button(t) { setButtonText(t); setMouseCursor(juce::MouseCursor::PointingHandCursor); } int icon = 0; float height = 14; bool plain = false, strong = false; /* icon: -1 and 1 are arrows */ Justification place = Justification::centred; int bestWidth() const; void paintButton(Graphics&, bool, bool) override; };
+/** a picture that is a button */
+class IconButton : public juce::Button { public: IconButton(const String& title, const char* svg, float width = 1.7f) : Button(title), path_(juce::Drawable::parseSVGPath(svg)), width_(width) { setTitle(title); setMouseCursor(juce::MouseCursor::PointingHandCursor); } bool filled = false; void paintButton(Graphics&, bool, bool) override; private: Path path_; float width_; };
 
 struct Option { int value = 0; String name, group; bool diagram = false; };
 /** one value of a sound, and how to show and change it */
 struct Cell {
     String id, label, brief; std::function<int()> get; std::function<std::pair<int, int>()> limits; std::function<String(int)> text; std::function<std::optional<int>(const String&)> parse;
-    std::function<void(int)> set; std::function<std::vector<Option>()> options; int start = 0; bool toggle = false; String hint; bool wide = false;
+    std::function<void(int)> set; std::function<std::vector<Option>()> options; int start = 0; bool toggle = false; String hint; bool wide = false; std::function<Colour()> colour;
     bool number() const { return !options && !toggle; }
 };
 class CellView : public juce::Component, public juce::SettableTooltipClient {
 public:
-    enum Style { Knob, Row };
+    /** Big and Knob: a knob with its name and value below. Row: name, value and the buttons - and +. Mini: name and value in a narrow row. Chip: the value in a small box, with the name above it if there is room */
+    enum Style { Knob, Row, Big, Small, Mini, Chip };
     CellView(Cell c, Style s); std::function<void(const Cell&)> choose; // opens the list of options
-    void paint(Graphics&) override; void resized() override; void mouseDown(const juce::MouseEvent&) override; void mouseDrag(const juce::MouseEvent&) override; void mouseUp(const juce::MouseEvent&) override; void mouseDoubleClick(const juce::MouseEvent&) override; void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    /** paints again if the value looks different */
+    void refresh();
+    void paint(Graphics&) override; void resized() override; void mouseDown(const juce::MouseEvent&) override; void mouseDrag(const juce::MouseEvent&) override; void mouseUp(const juce::MouseEvent&) override; void mouseDoubleClick(const juce::MouseEvent&) override; void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override; void mouseEnter(const juce::MouseEvent&) override { over_ = true; repaint(); } void mouseExit(const juce::MouseEvent&) override { over_ = false; repaint(); }
     bool keyPressed(const juce::KeyPress&) override; void focusGained(FocusChangeType) override { repaint(); } void focusLost(FocusChangeType) override { repaint(); }
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     const Cell& cell() const { return cell_; }
     void step(int by); void type();
 private:
-    Rectangle<int> valueArea() const; void put(int v);
-    Cell cell_; Style style_; std::unique_ptr<juce::TextEditor> edit_; double from_ = 0, pos_ = 0; juce::Point<int> last_; bool dragging_ = false;
+    bool round() const { return style_ == Knob || style_ == Big || style_ == Small; } bool all() const { return round() || style_ == Mini || style_ == Chip; } float radius() const { return style_ == Big ? 19.f : style_ == Small ? 11.f : 15.f; }
+    Rectangle<int> valueArea() const; void put(int v); String look() const;
+    Cell cell_; Style style_; std::unique_ptr<juce::TextEditor> edit_; double from_ = 0, pos_ = 0; Point<int> last_; bool dragging_ = false, over_ = false; mutable String shown_;
 };
-/** a text box on the screen */
+/** a text box */
 class ScreenEditor : public juce::TextEditor { public: ScreenEditor(); void colours(); };
 
 class Theme : public juce::LookAndFeel_V4 { public: Theme();
-    juce::Font getPopupMenuFont() override { return sans(15); } juce::Font getTextButtonFont(juce::TextButton&, int) override { return sans(14); }
-    void drawScrollbar(Graphics&, juce::ScrollBar&, int, int, int, int, bool, int, int, bool, bool) override; int getDefaultScrollbarWidth() override { return 9; }
-    void drawTooltip(Graphics&, const String&, int, int) override; Rectangle<int> getTooltipBounds(const String&, juce::Point<int>, Rectangle<int>) override; };
+    juce::Font getPopupMenuFont() override { return font(14.5f); } juce::Font getTextButtonFont(juce::TextButton&, int) override { return font(14); } void drawPopupMenuBackground(Graphics& g, int w, int h) override { g.fillAll(ink::bar); g.setColour(ink::track); g.drawRect(0, 0, w, h); }
+    void drawScrollbar(Graphics&, juce::ScrollBar&, int, int, int, int, bool, int, int, bool, bool) override; int getDefaultScrollbarWidth() override { return 9; } void drawTextEditorOutline(Graphics&, int, int, juce::TextEditor&) override; void fillTextEditorBackground(Graphics&, int, int, juce::TextEditor&) override;
+    void drawTooltip(Graphics&, const String&, int, int) override; Rectangle<int> getTooltipBounds(const String&, Point<int>, Rectangle<int>) override; };
 }
