@@ -1,0 +1,156 @@
+#include "patch.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include "core/keymap_edit.h"
+#include "core/program.h"
+
+namespace kv::synth {
+// ---------------------------------------------------------------- the memory of the samples
+namespace {
+/** what is in the memory already, for another program or another copy of the plug-in */
+std::shared_ptr<const Words> shared(uint64_t key, const std::function<Words()>& make) {
+    static std::mutex lock; static std::map<uint64_t, std::weak_ptr<const Words>> all; std::lock_guard<std::mutex> l(lock);
+    for (auto i = all.begin(); i != all.end();) i = i->second.expired() ? all.erase(i) : std::next(i);
+    if (auto w = all[key].lock()) return w;
+    auto w = std::make_shared<const Words>(make()); all[key] = w; return w;
+}
+uint64_t mix(uint64_t h, uint64_t v) { h = (h ^ v) * 0xff51afd7ed558ccdull; return h ^ h >> 32; }
+uint64_t hash(uint64_t h, const uint8_t* p, size_t n) { h = mix(h, n); for (size_t i = 0; i + 8 <= n; i += 8) { uint64_t v; std::memcpy(&v, p + i, 8); h = mix(h, v); } for (size_t i = n & ~size_t(7); i < n; ++i) h = mix(h, p[i]); return h; }
+std::shared_ptr<const Words> soundWords(const uint8_t* d, size_t frames) {
+    return shared(hash(7, d, 2 * frames), [&] { Words w(frames); for (size_t i = 0; i < frames; ++i) w[i] = int16_t(d[2 * i] << 8 | d[2 * i + 1]); return w; });
+}
+}
+SampleRom sampleRom(const std::map<std::string, Bytes>& files) {
+    SampleRom out; auto get = [&](std::vector<const char*> names) { std::vector<const Bytes*> v; for (auto* n : names) { auto i = files.find(n); if (i == files.end() || i->second.empty()) return std::vector<const Bytes*>{}; v.push_back(&i->second); } return v; };
+    auto key = [](uint64_t h, const std::vector<const Bytes*>& v) { for (auto* b : v) h = hash(h, b->data(), b->size()); return h; };
+    if (auto v = get({ "pcm1h", "pcm1l", "pcm2h", "pcm2l", "pcm3h", "pcm3l", "pcm4h", "pcm4l" }); !v.empty()) // the high and the low bytes are in chips of their own
+        out.push_back({ 0, shared(key(1, v), [&] { Words w; for (size_t c = 0; c < v.size(); c += 2) for (size_t i = 0; i < std::min(v[c]->size(), v[c + 1]->size()); ++i) w.push_back(int16_t((*v[c])[i] << 8 | (*v[c + 1])[i])); return w; }) });
+    int64_t at = 0x1000000;
+    for (auto& board : { std::vector<const char*>{ "rm1_1", "rm1_2", "rm1_3", "rm1_4" }, { "rm2_1", "rm2_2", "rm2_3", "rm2_4" } }) { // low byte first
+        if (auto v = get(board); !v.empty()) out.push_back({ at, shared(key(2, v), [&] { Words w; for (auto* c : v) for (size_t i = 0; i + 1 < c->size(); i += 2) w.push_back(int16_t((*c)[i + 1] << 8 | (*c)[i])); return w; }) });
+        at += 0x400000;
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- the program
+namespace {
+constexpr int None = 62, Amp = 1, SwitchOn = 127; // functions, and the control source that is always on
+NaturalEnvelope natural(const Bytes& tail, int at) {
+    NaturalEnvelope e; bool held = false;
+    for (size_t i = size_t(std::max(at, 0)); at >= 0 && i + 4 <= tail.size() && e.parts.size() < 64; i += 4) {
+        int slope = int16_t(tail[i] << 8 | tail[i + 1]); NaturalEnvelope::Part p{ slope < 0 ? slope + 1 : slope, tail[i + 2] << 8 | tail[i + 3] }; e.parts.push_back(p); if (held) return e; // the part after the held one is the release
+        held = !p.words;
+    }
+    return { { { 0, 0 }, { -1599, 0 } } };
+}
+struct Maker {
+    Patch& patch; const Objects &bank, &builtIn; const SampleRom& rom; std::vector<std::string>& problems; std::map<int, std::vector<int32_t>> done; // sample number -> its zones, by header
+    void say(const std::string& t) { if (std::find(problems.begin(), problems.end(), t) == problems.end()) problems.push_back(t); }
+    ObjectPtr find(int hash, const std::string& user) {
+        for (auto* o : { &bank, &builtIn }) if (auto i = o->find(hash); i != o->end()) return i->second;
+        say(std::string(typeName(hash)) + " " + std::to_string(hashID(hash)) + ", which \"" + user + "\" uses, is not there."); return nullptr;
+    }
+    const std::vector<int32_t>& sample(int id, const std::string& user) {
+        if (auto i = done.find(id); i != done.end()) return i->second;
+        auto& out = done[id]; auto s = as<Sample>(find(makeHash(id, Sample_), user)); if (!s) return out;
+        int H = int(s->headers.size());
+        for (int n = 0; n < H; ++n) {
+            auto& h = s->headers[size_t(n)]; Zone z; int64_t base = 0; out.push_back(-1);
+            if (h.needsLoad()) {
+                if (!h.sound || h.sound.size < size_t(2 * h.frames())) { say("The sound of sample \"" + s->name + "\" is not there."); continue; }
+                auto w = soundWords(h.sound.data(), size_t(h.frames())); patch.words.push_back(w); patch.sampleBytes += int64_t(2 * w->size()); z.data = w->data(); z.size = int64_t(w->size()); base = h.start;
+            } else {
+                for (auto& p : rom) if (h.start >= p.at && h.end < p.at + int64_t(p.words->size())) { patch.words.push_back(p.words); z.data = p.words->data(); z.size = int64_t(p.words->size()); base = p.at; }
+                if (!z.data) { if (h.end > h.start) say("The ROM with sample \"" + s->name + "\" is not there."); continue; }
+            }
+            z.start = h.start - base; z.end = h.end - base; auto inside = [&](int64_t x, int64_t otherwise) { return x >= 0 && x <= z.end ? x : otherwise; };
+            z.alt = inside(h.alt - base, z.start); z.loop = h.looped() ? inside(h.loop - base, z.start) : z.end;
+            z.volume = 100 * h.volumeAdjust; z.altVolume = 100 * h.altVolumeAdjust; z.maxPitch = h.maxPitch; z.rings = h.flags & 4;
+            int places = H * 32 - 32 - 32 * n; // from the field of this header to the first envelope
+            z.envelope = natural(s->tail, s->recalcEnvelopes ? 0 : h.envelope - places - 8); z.altEnvelope = natural(s->tail, s->recalcEnvelopes ? 0 : h.altEnvelope - places - 6);
+            out.back() = int32_t(patch.zones.size()); patch.zones.push_back(std::move(z));
+        }
+        return out;
+    }
+    std::shared_ptr<const KeyTable> keys(int id, const std::string& user) {
+        if (!id) return nullptr;
+        auto k = as<Keymap>(find(makeHash(id, Keymap_), user)); if (!k) return nullptr;
+        auto all = keymap::entries(*k); auto t = std::make_shared<KeyTable>();
+        for (size_t l = 0; l < 8; ++l) for (size_t i = 0; i < 128; ++i) {
+            auto& e = all[l][i]; auto& to = (*t)[l][i]; to.tuning = int16_t(e.tuning); to.volume = int16_t(e.vol); int sid = e.sid & 1023; if (!sid || sid == keymap::Silence) continue;
+            auto& z = sample(sid, k->name); int header = (k->method & 1 ? e.ss : 1) - 1; if (header < 0 || header >= int(z.size())) continue;
+            auto s = as<Sample>(find(makeHash(sid, Sample_), k->name)); int right = s && s->stereo() && header + 1 < int(z.size()) ? header + 1 : header;
+            to.zone[0] = z[size_t(header)]; to.zone[1] = z[size_t(right)];
+        }
+        return t;
+    }
+    std::optional<Layer> layer(const Program& p, int n) {
+        auto get = [&](const char* group, const char* id) { return prog::get(p, n, prog::field(group, id)); };
+        auto shown = [&](const char* group, const char* id) { auto& f = prog::field(group, id); int v = prog::get(p, n, f); return f.scale.empty() ? double(v) : prog::scale(f.scale).num(v).value_or(0); };
+        auto not_ = [&](const std::string& what) { say("The new engine does not have " + what + " yet, so \"" + p.name + "\" plays without it."); };
+        int algorithm = prog::get(p, n, prog::algorithmField());
+        if (!prog::usesKeymap(algorithm)) { not_("sounds without a sample"); return {}; }
+        Layer l; l.loKey = get("range", "loKey"); l.hiKey = get("range", "hiKey");
+        l.stereo = get("keymap", "stereo"); l.keys[0] = keys(get("keymap", "keymap"), p.name); if (l.stereo) l.keys[1] = keys(get("keymap", "keymap2"), p.name);
+        l.transpose = get("keymap", "transpose"); l.timbre = get("keymap", "timbre"); l.keymapKeyTrack = int(shown("keymap", "kmKeyTrack")); l.keymapVelTrack = int(shown("keymap", "kmVelTrack"));
+        l.playback = Playback(get("keymap", "playback") & 3); int alt = get("keymap", "altSwitch"); l.alt = alt == SwitchOn; if (alt && !l.alt) not_("the switch of the alternate start by a controller");
+        l.coarse = get("pitch", "coarse"); l.fine = get("pitch", "fine"); l.fineHz = get("pitch", "fineHz") / 10.; l.keyTrack = int(shown("pitch", "keyTrack")); l.velTrack = int(shown("pitch", "velTrack"));
+
+        bool amp = false;
+        for (auto& b : prog::blocks(p, n)) { if (b.block == 4 && b.code == Amp) amp = true; else if (b.code != None) not_("the function " + prog::functionName(b.code)); }
+        auto page = prog::inputFields(4, "AMP"); auto value = [&](size_t i) { return amp ? prog::get(p, n, page[i]) : 0; };
+        l.adjust = 200 * value(0); l.levelKeyTrack = 4 * value(1); l.levelVelTrack = 200 * value(2); l.pad = value(9);
+        auto out = prog::outputFields(4); auto o = [&](size_t i) { return prog::get(p, n, out[i]); }; l.pair = o(0) & 3; l.pan[0] = o(1); l.pan[1] = o(2); l.panMode = o(3); l.gain = o(4);
+
+        l.natural = prog::get(p, n, prog::ampModeField()) != 0; auto& e = prog::envelope(prog::AMPENV);
+        for (size_t i = 0; i < 7; ++i) {
+            double s = prog::scale(e.points[i].time.scale).num(prog::get(p, n, e.points[i].time)).value_or(0);
+            l.envelope.points[i] = { e.points[i].level ? percentUnits(prog::get(p, n, *e.points[i].level)) : Silence, s > 0 ? std::max(1, int(std::lround(s / TickSeconds))) : 0 };
+        }
+        int loop = prog::get(p, n, e.loop); l.envelope.loopTo = loop & 3; l.envelope.bothWays = loop & 4; l.envelope.repeats = prog::get(p, n, e.count);
+
+        for (const char* g : { "pitch" }) if ((get(g, "src1") && get(g, "depth")) || (get(g, "src2") && (get(g, "minDepth") || get(g, "maxDepth")))) not_("control sources");
+        if ((value(3) && value(4)) || (value(5) && (value(7) || value(8)))) not_("control sources");
+        for (auto& g : prog::envctlGroups()) for (auto& f : g.fields) if (prog::get(p, n, f) && f.kind != prog::Kind::Source) not_("envelope control");
+        return l;
+    }
+};
+}
+std::shared_ptr<Patch> makePatch(const Program& p, const Objects& bank, const Objects& builtIn, const SampleRom& rom, std::vector<std::string>& problems) {
+    if (auto why = prog::whyNotEditable(p); !why.empty()) { problems.push_back(why); return nullptr; }
+    auto patch = std::make_shared<Patch>(); Maker m{ *patch, bank, builtIn, rom, problems, {} };
+    if (p.layers() > 1) m.say("The new engine plays only one layer yet, and \"" + p.name + "\" has " + std::to_string(p.layers()) + ".");
+    if (prog::get(p, prog::Global, prog::field("effect", "wetDry"))) m.say("The new engine does not have the effect yet, so \"" + p.name + "\" plays without it.");
+    if (p.layers()) if (auto l = m.layer(p, 0)) patch->layers.push_back(std::move(*l));
+    if (patch->layers.empty()) return nullptr;
+    return patch;
+}
+
+// ---------------------------------------------------------------- a note
+Start Patch::start(const Layer& l, int side, int key, int velocity) const {
+    Start s; if (key < l.loKey || key > l.hiKey || !l.keys[side] || (side && !l.stereo)) return s;
+    // The tracking of the keymap moves the key that finds the sample. The pitch goes on in cents
+    auto byVelocity = [&](int cents) { return int(std::floor(cents * (2. * velocity / 127 - 1))); };
+    int moved = 6000 + l.keymapKeyTrack * (key - 60) + byVelocity(l.keymapVelTrack), place = int(std::floor(moved / 100.)) + l.transpose - l.timbre;
+    auto& k = (*l.keys[side])[size_t(velocity >> 4)][size_t(std::clamp(place - keymap::FirstNote, 0, 127))]; if (k.zone[side] < 0) return s;
+    auto& z = zones[size_t(k.zone[side])]; bool ahead = l.playback == Playback::Normal || l.playback == Playback::Noise, alt = l.alt && z.alt != z.start && ahead;
+    s.zone = &z; auto& r = s.range; r.data = z.data; r.size = z.size; r.mode = l.playback; r.start = l.alt ? z.alt : z.start; r.end = z.end; r.loop = z.loop;
+    if (l.playback == Playback::Reverse) { r.loop = r.start; r.start = z.end; } else if (l.playback == Playback::BothWays) r.loop = r.start;
+    s.cents = moved + 100 * (l.transpose + l.coarse) + l.fine + k.tuning + l.keyTrack * (key - 60) + byVelocity(l.velTrack);
+    // so many Hz are not the same number of cents at each pitch. The K2000 allows up to 19 cents
+    if (l.fineHz != 0) s.cents += int(std::clamp(1200 * std::log2(std::max(.01, 1 + l.fineHz / (523.2511 * std::exp2((s.cents - 6000) / 1200.)))), -19., 19.));
+    s.cents -= z.maxPitch;
+    s.units = l.adjust + std::trunc(l.levelVelTrack * (velocity - 127) / 127) + l.levelKeyTrack * (key - 60) + 100 * k.volume + (alt && l.natural ? z.altVolume : ahead ? z.volume : 0); // backward, the K2000 leaves the volume of the sample out
+    // Backward, the K2000 cannot follow the envelope of the sample either: the sound is there while the key is down
+    static const EnvelopeSettings gate; // full level, no times
+    if (!l.natural) s.own = &l.envelope; else if (!ahead) s.own = &gate; else { s.natural = &(alt ? z.altEnvelope : z.envelope); s.rings = z.rings; }
+    int fromKey = int(std::floor((key - 60) / 16.)), other = int(std::floor((60 - key) / 16.));
+    s.pan = std::clamp(l.pan[side] + (l.panMode == 2 ? fromKey : l.panMode == 3 ? other : 0), -7, 7);
+    return s;
+}
+}

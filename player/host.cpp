@@ -39,7 +39,9 @@ std::unique_ptr<SoundEngine> makeOriginal(const fs::path& folder, const fs::path
     says("Starting the K2000 system"); return makeK2000Engine(roms, memory);
 }
 std::unique_ptr<SoundEngine> makeNew(const fs::path& folder, const fs::path&, const std::function<void(const std::string&)>& says) {
-    says("Reading the ROM files"); auto roms = romsIn(folder, EngineKind::New); return synth::makeSynth();
+    says("Reading the ROM files"); auto roms = romsIn(folder, EngineKind::New); Objects factory;
+    try { factory = setupObjects(roms); } catch (const Error&) {} // without a setup ROM it still plays the samples of the user
+    return synth::makeSynth(roms.files(), std::move(factory));
 }
 }
 EngineKind engineKind() { auto* e = std::getenv("K2VAST_ENGINE"); return e && std::string(e) == "new" ? EngineKind::New : EngineKind::Original; }
