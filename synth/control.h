@@ -52,7 +52,7 @@ public:
     void next();
     /** the key is up: from the next tick on, the release */
     void release();
-    /** Only for the tests. About half of the segments are one tick longer in the original system, from the way it rounds; this
+    /** Only for the tests. Some segments are one tick longer in the original system, from the way it rounds; this
         engine always takes the time that the program has. This makes the segment that ends now longer. false: none ends now */
     bool stay() { if (!own_ || done_) return false; if (cuts(tick_ + 1)) { waits_ = 1; return true; } if (!holds_ && tick_ < ticks_) return false; waits_ = 2; if (released_) ++longer_; return true; }
     /** true when the voice ends. ticks: since the one that saw that the key is up, or -1 */

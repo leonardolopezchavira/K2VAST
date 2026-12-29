@@ -1,0 +1,57 @@
+// The new engine (synth/) with sounds that this test makes. No ROM files are used.
+#include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <new>
+#include "objects.h"
+#include "synth/synth.h"
+#include "synth_cases.h"
+#include "test.h"
+using namespace kv;
+// the audio thread must not ask for memory
+static thread_local bool watched = false; static std::atomic<int> asked{ 0 };
+void* operator new(size_t n) { if (watched) ++asked; if (auto* p = std::malloc(n ? n : 1)) return p; throw std::bad_alloc(); }
+void operator delete(void* p) noexcept { if (watched) ++asked; std::free(p); }
+void operator delete(void* p, size_t) noexcept { if (watched) ++asked; std::free(p); }
+namespace {
+struct Player {
+    std::unique_ptr<player::SoundEngine> e = synth::makeSynth(); double rate; std::vector<float> left, right;
+    explicit Player(double r = 48000) : rate(r) { e->prepare(r); e->setVolume(1, 1); }
+    void midi(int a, int b, int c) { uint8_t m[] = { uint8_t(a), uint8_t(b), uint8_t(c) }; watched = true; e->midi(m, 3); watched = false; }
+    void run(double seconds, int block = 64) { size_t n = size_t(seconds * rate), at = 0; left.assign(n, 0); right.assign(n, 0); for (; at < n; at += size_t(block)) { float* o[10] = { &left[at], &right[at] }; int k = int(std::min(n - at, size_t(block))); watched = true; e->render(o, k); watched = false; } }
+    void load(const prog::Ptr& p, Objects b) { b[p->hash] = p; auto r = e->load(p, b); ok("it loads", r.ok && r.problems.empty(), r.problems.empty() ? "" : r.problems[0]); }
+};
+double level(const std::vector<float>& v) { double e = 0; for (float x : v) e += double(x) * x; return std::sqrt(e / double(v.size())); }
+/** the strength of one frequency */
+double at(const std::vector<float>& v, double hz, double rate) { double a = 0, b = 0; for (size_t i = 0; i < v.size(); ++i) { double w = .5 - .5 * std::cos(2 * M_PI * double(i) / double(v.size())), t = 2 * M_PI * hz * double(i) / rate; a += w * v[i] * std::cos(t); b += w * v[i] * std::sin(t); } return 4 * std::hypot(a, b) / double(v.size()); }
+double jump(const std::vector<float>& v) { double m = 0; for (size_t i = 1; i < v.size(); ++i) m = std::max(m, double(std::abs(v[i] - v[i - 1]))); return m; }
+}
+int main() {
+    { // the numbers for the sound chips, as the original system writes them
+      std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_voices.txt"); cases::Result r; int count = 0; auto rom = synth::sampleRom({});
+      for (std::string line; std::getline(file, line); ++count) { std::istringstream in(line); auto original = cases::voices(in); auto c = cases::random(count); std::vector<std::string> problems; auto patch = synth::makePatch(*c.program, c.bank, {}, rom, problems); if (!patch) { r.wrong.push_back("no sound"); continue; } cases::compare(*patch, c, original, r); }
+      for (auto& w : r.wrong) printf("  %s\n", w.c_str()); printf("%d programs, %d voices, %d steps; the largest difference is %.3f dB\n", count, r.voices, r.steps, r.worst / 200); same("all programs are there", count, 80); ok("the control values are those of the original", r.wrong.empty()); }
+
+    auto a440 = objects::sine(200, 440, 2), a880 = objects::sine(201, 880, 2); auto keys = objects::keys(200, 200), other = objects::keys(201, 201); auto bank = objects::bank({ a440, a880, keys, other }); auto one = objects::program(200, 200), two = objects::program(201, 201);
+    for (auto* p : { &one, &two }) *p = prog::set(*p, prog::Global, prog::field("effect", "wetDry"), 0);
+    for (double rate : { 44100., 48000., 96000. }) { // the same pitch and level at each rate
+        Player p(rate); p.load(one, bank); p.midi(0x90, 60, 100); p.run(.1); p.run(.5); double a = at(p.left, 440, rate); ok(("440 Hz at " + std::to_string(int(rate))).c_str(), a > .02 && at(p.left, 466, rate) < a * .01, std::to_string(a)); static double was = a; ok("the level", std::abs(a / was - 1) < .01, std::to_string(a / was));
+        double rest = level(p.left), sine = a / std::sqrt(2); ok("a clean sine", std::abs(rest / sine - 1) < .01, std::to_string(rest / sine)); }
+    { Player p; p.load(one, bank); ok("silence", (p.run(.05), level(p.left) == 0)); p.midi(0x90, 60, 100); p.midi(0x90, 67, 100); p.run(.3); ok("a chord", at(p.left, 440, 48000) > .01 && at(p.left, 659.26, 48000) > .01);
+      p.midi(0x80, 60, 0); p.midi(0x90, 67, 0); p.run(1); p.run(.2); ok("it ends", level(p.left) < 1e-5, std::to_string(level(p.left))); }
+    { // a new sound: the old notes go on, and the new ones have the new sound
+      Player p; p.load(one, bank); p.midi(0x90, 60, 100); p.run(.3); double before = at(p.left, 440, 48000), step = jump(p.left); p.load(two, bank); p.run(.3); ok("the old note goes on", std::abs(at(p.left, 440, 48000) / before - 1) < .01 && jump(p.left) < step * 1.05);
+      p.midi(0x90, 60, 100); p.run(.3); ok("both sounds", at(p.left, 440, 48000) > before * .9 && at(p.left, 880, 48000) > before * .9); p.midi(0x80, 60, 0); p.run(1); p.run(.2); ok("both end", level(p.left) < 1e-5);
+      p.midi(0x90, 60, 100); p.run(.3); ok("only the new one", at(p.left, 440, 48000) < before * .01 && at(p.left, 880, 48000) > before * .9); }
+    { // many notes, in blocks of each size; the 25th takes the voice of another one
+      Player p; p.load(one, bank); for (int k = 0; k < 60; ++k) { p.midi(0x90, 36 + k, 90); p.run(.02, 1 + k * 7); } p.run(.2); ok("many notes", level(p.left) > .01 && std::all_of(p.left.begin(), p.left.end(), [](float x) { return std::isfinite(x) && std::abs(x) < 20; }));
+      p.midi(0xb0, 120, 0); p.run(.5); p.run(1); ok("all sound off", level(p.left) < 1e-5); }
+    { // stereo: each side has its own sound
+      std::vector<std::vector<int16_t>> s(2); for (int i = 0; i < 44100; ++i) { s[0].push_back(int16_t(12000 * std::sin(2 * M_PI * 441 * i / 44100))); s[1].push_back(int16_t(12000 * std::sin(2 * M_PI * 882 * i / 44100))); }
+      auto x = std::make_shared<Sample>(*as<Sample>(audio::build("Two", s, 44100, {})->withHash(makeHash(202, Sample_)))); Player p; auto r = p.e->load(x, objects::bank({ x })); ok("a stereo sample", r.ok && r.problems.empty()); p.midi(0x90, x->headers[0].rootKey, 100); p.run(.3); double l = at(p.left, 441, 48000), h = at(p.right, 882, 48000); ok("left and right", l > .01 && h > .01 && at(p.left, 882, 48000) < l * .02 && at(p.right, 441, 48000) < h * .02); }
+    { // what is not there yet
+      Player p; auto q = objects::program(200, 300); auto r = p.e->load(q, objects::bank({ q })); ok("a keymap that is not there", !r.problems.empty()); p.midi(0x90, 60, 100); p.run(.1); ok("gives silence", level(p.left) == 0); }
+    same("the audio thread asks for no memory", asked.load(), 0);
+    printf("%d failures\n", failures); return failures != 0;
+}
