@@ -21,7 +21,7 @@ On the Linux test computer, with the ROMs of a K2000:
 
 | What | Result |
 |---|---|
-| A sound of the ROMs | 0.11 s on average, 0.47 s at most (2,248 programs and setups) |
+| A sound of the ROMs | 0.11 s on average, 0.47 s at most (2,248 programs and setups). A later fix for the effects adds about 0.02 s |
 | 4 MB of samples | 0.07 s |
 | An edit of a value | less than 0.05 s |
 | First start | about 5 s, then 0.5 s |
@@ -29,11 +29,20 @@ On the Linux test computer, with the ROMs of a K2000:
 
 On a Mac these numbers are not known yet.
 
+## The sound, compared with K2000 Reborn
+
+Both synths played the same notes with 1,495 programs and 753 setups of five ROM versions, and with 15 programs that have samples of their own (29 December 2026). No two takes of a K2000 are equal, because LFOs and random values run freely. So the question is whether K2VAST is further from Reborn than Reborn is from itself.
+
+- **Programs:** they match. The typical difference in level is 0.1 to 0.2 dB. In a few of the 1.2 and 1.0C ROMs, a small difference stays, mostly under 1 dB. For 1.0C this is expected: Reborn plays them with their own old system, and K2VAST with 3.87.
+- **Setups:** they match when both use the same velocity curve. K2VAST uses its own linear curve for setups, as for programs, and the K2000 has a curve for its keyboard. With it, soft notes are about 10 dB quieter on the K2000 and the loudest ones about 1.5 dB louder.
+- **An effect that is not there:** the K2VX setups 671, 679 and 688 use effect 309, which their ROM does not have. The K2000 keeps the effect of the sound before, and K2VAST takes effect 1.
+- **Found and corrected:** the effects unit stood still while a sound was loaded. After some setups it crashed, and every sound after that had the wrong effect.
+
+`tests/reborn` has the programs for this comparison. Stage 2 will be compared in the same way.
+
 ## Not done yet
 
 - A page for the Master and MIDI settings, apart from tuning, transposition and the response tables.
-- A direct comparison of the sound with K2000 Reborn.
-- The samples of the ROMs as entries of the library. They play inside programs, and a new keymap can use them.
 - An Apple developer signature.
 - A Windows version.
 - Stage 2, the new engine.
@@ -47,7 +56,7 @@ On a Mac these numbers are not known yet.
 - Loading a sound stops the notes for a moment.
 - Quick Access banks, and the tables for intonation, velocity and pressure, are not read from the ROMs.
 - "Quick" in the sample functions does not exist, because each function always uses its best quality. A crossfade does not shorten the sample as on the K2000. A second sound with another sample rate is converted.
-- One setup of the first K2000 (version 1.0C), "Bells Amoure", is silent. The reason is not known.
+- The app does not add the samples of the ROMs to the library. They play inside programs, and a new keymap can use them.
 - Songs and the sequencer are left out on purpose.
 
 ## Tests

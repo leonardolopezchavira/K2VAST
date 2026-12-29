@@ -19,7 +19,7 @@ Stage 1 works: K2VAST opens, edits, saves and plays K2000 programs, setups, keym
 | Editors | Built, except a page for the remaining Master and MIDI settings |
 | Programs, setups, keymaps and effects of the ROMs | Added to the library automatically from the user's own ROM files |
 | Samples of the ROMs | Play inside programs, but the app does not add them to the library |
-| Direct comparison of the sound with Reborn | Not done |
+| Direct comparison of the sound with Reborn | Done: the sound matches ([results](status.md)) |
 | Windows version | Not started |
 | New engine (stage 2) | Not started |
 
@@ -53,7 +53,7 @@ The engine runs the original K2000 operating system in both projects. That syste
 3. The object plays from number 599 inside the engine. The user’s files do not change.
 4. The engine runs in its own thread and makes the sound about 11 ms ahead, or up to 43 ms on a slow computer.
 
-The engine source is a copy of Reborn 1.2.0 with small changes in two files. Later fixes in Reborn must be copied into KurzFiler and K2VAST, or they will differ.
+The engine source is a copy of Reborn 1.2.0 with small changes in the machine and the effects unit. Later fixes in Reborn must be copied into KurzFiler and K2VAST, or they will differ.
 
 ## General requirements
 

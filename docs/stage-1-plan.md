@@ -6,7 +6,7 @@ Stage 1 is a complete synth that runs the original K2000 operating system inside
 
 | Folder | What it does | Depends on |
 | --- | --- | --- |
-| `engine/` | The K2000 hardware: processor, sound chips, effects. A copy of the engine in KurzFiler 2.10.0, which is Reborn 1.2.0 with small changes in `k2/machine.*` | nothing |
+| `engine/` | The K2000 hardware: processor, sound chips, effects. A copy of the engine in KurzFiler 2.10.0, which is Reborn 1.2.0 with small changes in `k2/machine.*` and `fx/` | nothing |
 | `core/` | The objects: read and write `.krz` files, and read, change and create programs, keymaps, setups, samples and effects | nothing |
 | `library/` | The library on disk: import, search, favorites, tags, notes, export | `core/` |
 | `player/` | The boundary between the synth and an engine, the K2000 engine behind it, and the fast loading | `core/`, `engine/` |
@@ -43,4 +43,4 @@ Details are in [status.md](status.md).
 | 6. Standalone app, VST3 and Audio Unit | Done |
 | 7. Main window: everything on one screen, with the library at the top | Done, second design |
 | 8. The editors that KurzFiler does not have | Done, except the remaining master and MIDI settings |
-| 9. Measure the load times, and compare the sound with Reborn | Load times measured on Linux. The comparison is not done |
+| 9. Measure the load times, and compare the sound with Reborn | Load times measured on Linux. The sound matches, see [status.md](status.md) |
