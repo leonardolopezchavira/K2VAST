@@ -177,6 +177,25 @@ private:
         } catch (const std::exception& e) { s.say(u8(e.what())); }
     }
 };
+// ---------------------------------------------------------------- Quick Access
+/** ten sounds, as the number buttons of the K2000. One click plays one */
+class QuickPage : public Stack {
+public:
+    explicit QuickPage(Screen& s) : Stack(s) {
+        auto get = [&s] { return as<QuickBank>(s.object()); }; auto o = get(); auto pad = std::make_unique<Pad>(s); auto* p = pad.get(); stack(std::move(pad), [p](int) { return p->height(); });
+        int n = s.session().entry(); auto name = [&s](int h) { return h ? String(hashID(h)) + " " + s.cells.objectName(hashType(h), hashID(h)) : String("Empty"); };
+        auto use = [&s, get, n](int type) { return [&s, get, n, type](int v) { s.cells.useObject(type, v, [&s, get, n, type](int id) { if (auto q = get()) { s.session().edit(q->withEntry(n, id ? makeHash(id, type) : 0), "Quick Access Entry"); s.session().setEntry(n); } }); }; };
+        auto one = [&](const char* id, const char* label, int type) { return choice(id, label, [get, n, type] { auto q = get(); int h = q ? q->entry(n) : 0; return h && hashType(h) == type ? hashID(h) : -1; }, [&s, type] { return s.cells.objects(type); }, use(type), [name, type](int v) { return v < 0 ? String("Choose") : name(makeHash(v, type)); }); };
+        auto c = cardsOf(s, { { "Entry " + String(n), { one("qprog", "Program", Program_), one("qsetup", "Setup", Setup_) } } }, 420); auto* c2 = c.get(); stack(std::move(c), [c2](int w) { return c2->heightFor(jmin(w, 640)); }); int h = o->entry(n);
+        stack(std::make_unique<Buttons>(std::vector<Buttons::Item>{ { "Edit This Sound", [&s, h] { library::Ref r{ s.session().ref().bank, h }; try { if (!s.session().get()->at(h)) s.session().bring(r); } catch (const std::exception&) {} s.session().enter(h); }, false, h && (s.session().get()->at(h) || s.p.library().entry({ s.session().ref().bank, h })), "Built-in sounds cannot be edited here. Open them in the library." }, { "Clear Entry", [&s, get, n] { if (auto q = get()) s.session().edit(q->withEntry(n, 0), "Clear Entry"); }, false, h != 0 } }, "The number keys 0 to 9 of your computer choose an entry, too."), [](int) { return 28; });
+    }
+private:
+    struct Pad : Component {
+        explicit Pad(Screen& s) : s_(s) { for (int i = 0; i < 10; ++i) { auto b = std::make_unique<ScreenButton>(); auto q = as<QuickBank>(s.object()); int h = q->entry(i); b->setButtonText(String(i) + "  " + (h ? s.cells.objectName(hashType(h), hashID(h)) : String("-"))); b->setTooltip(h ? String(hashType(h) == Setup_ ? "Setup " : "Program ") + String(hashID(h)) : String("Empty")); b->setToggleState(s.session().entry() == i, dontSendNotification); b->onClick = [&s, i] { s.session().setEntry(i); }; addAndMakeVisible(*b); keys_.push_back(std::move(b)); } }
+        int height() const { return 4 * 56 - 8; } void resized() override { for (int i = 0; i < 10; ++i) { int row = i ? (9 - i) / 3 : 3, col = i ? (i - 1) % 3 : 1, w = (getWidth() - 16) / 3; keys_[size_t(i)]->setBounds(col * (w + 8), row * 56, w, 48); } }
+        Screen& s_; std::vector<std::unique_ptr<ScreenButton>> keys_;
+    };
+};
 // ---------------------------------------------------------------- effect
 class EffectPage : public Stack {
 public:
@@ -224,6 +243,7 @@ private:
 };
 }
 std::unique_ptr<Page> keymapPage(Screen& s) { return std::make_unique<KeymapPage>(s); } std::unique_ptr<Page> setupPage(Screen& s) { return std::make_unique<SetupPage>(s); } std::unique_ptr<Page> samplePage(Screen& s) { return std::make_unique<SamplePage>(s); }
+std::unique_ptr<Page> quickPage(Screen& s) { return std::make_unique<QuickPage>(s); }
 std::unique_ptr<Page> processPage(Screen& s) { return std::make_unique<ProcessPage>(s); }
 std::unique_ptr<Page> effectPage(Screen& s) { return std::make_unique<EffectPage>(s); }
 std::vector<Buttons::Item> effectButtons(Screen& s, int stored, std::function<void(int)> use) {

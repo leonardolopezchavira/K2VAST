@@ -12,12 +12,14 @@ void Session::set(Snapshot s) { auto p = std::make_shared<const Snapshot>(std::m
 
 void Session::open(const Ref& r) { open(library_.withNeeds(r), r.hash, r, false); }
 void Session::open(Objects o, int root, const Ref& ref, bool modified) {
+    entry_ = 0;
     if (!o.count(root)) throw Error("This sound is not in the library.");
     undo_.clear(); redo_.clear(); compare_ = false; solo_ = -1; mute_.clear();
     set({ root, { root }, std::move(o) }); { std::lock_guard<std::mutex> l(lock_); saved_ = modified ? nullptr : now_; ref_ = ref; } bank_ = ref.bank; new_ = modified && !library_.entry(ref); tell(true);
 }
 static int freeIn(const Objects& o, int type) {
     if (type == Effect_) { for (int b = 48; b < 118; ++b) if (!o.count(prog::effectHash(b))) return prog::effectHash(b); } // the numbers from 200 on
+    else if (type == QABank_) { for (int id = 200; id < 1000; ++id) if (auto h = hashFor(id, type); h && !o.count(*h)) return *h; }
     else for (int id = 200; id < 1000; ++id) if (!o.count(makeHash(id, type))) return makeHash(id, type);
     throw Error("The bank has no free number.");
 }
@@ -25,7 +27,7 @@ int Session::freeHash(int type) const { Objects all; if (library_.bank(bank_)) a
 void Session::create(int type, const std::string& bank) {
     Objects there; if (library_.bank(bank)) there = library_.objects(bank);
     int h = freeIn(there, type), id = hashID(h);
-    ObjectPtr o; if (type == Program_) o = prog::newProgram(id, "New Program"); else if (type == Setup_) o = setup::newSetup(id, "New Setup"); else if (type == Keymap_) o = keymap::newKeymap(id, "New Keymap"); else if (type == Effect_) o = effect::newEffect(h, "New Effect"); else throw Error("K2VAST cannot make this from nothing.");
+    ObjectPtr o; if (type == Program_) o = prog::newProgram(id, "New Program"); else if (type == Setup_) o = setup::newSetup(id, "New Setup"); else if (type == Keymap_) o = keymap::newKeymap(id, "New Keymap"); else if (type == QABank_) o = QuickBank::make(h, "New Quick Bank"); else if (type == Effect_) o = effect::newEffect(h, "New Effect"); else throw Error("K2VAST cannot make this from nothing.");
     open({ { o->hash, o } }, o->hash, { bank, o->hash }, true); new_ = true;
 }
 void Session::close() { undo_.clear(); redo_.clear(); compare_ = false; set({}); { std::lock_guard<std::mutex> l(lock_); saved_ = now_; ref_ = {}; } new_ = false; tell(true); }
@@ -53,7 +55,7 @@ int Session::bring(const Ref& r) {
     auto s = *get(); auto in = library_.withNeeds(r); if (!in.count(r.hash)) throw Error("This object is not in the library.");
     if (r.bank == bank_) { for (auto& x : in) s.objects.insert(x); set(std::move(s)); return r.hash; } // the edited ones stay
     Objects all; if (library_.bank(bank_)) all = library_.objects(bank_); for (auto& [h, o] : s.objects) all[h] = o;
-    std::vector<int> keys; for (int t : { int(Sample_), int(Keymap_), int(Program_), 0 }) for (auto& x : in) { int k = hashType(x.first); if (t ? k == t : k != Sample_ && k != Keymap_ && k != Program_) keys.push_back(x.first); }
+    std::vector<int> keys; for (int t : { int(Sample_), int(Keymap_), int(Program_), 0, int(QABank_) }) for (auto& x : in) { int k = hashType(x.first); if (t ? k == t : k != Sample_ && k != Keymap_ && k != Program_ && k != QABank_) keys.push_back(x.first); }
     auto made = importObjects(all, in, Fill::Fill, 200); int now = 0; // in this order
     for (size_t i = 0; i < made.size() && i < keys.size(); ++i) { s.objects[made[i]] = all.at(made[i]); if (keys[i] == r.hash) now = made[i]; }
     set(std::move(s)); return now;
@@ -78,8 +80,15 @@ std::vector<std::string> Session::save() {
 Ref Session::saveAs(const std::string& bank, const std::string& name) {
     auto s = get(); auto o = s->at(s->root); if (!o) return {}; auto r = library_.add(bank, o->withName(name), s->objects); open(r); return r;
 }
+Objects Session::find(int hash) const {
+    auto s = get(); if (s->at(hash)) return s->objects;
+    std::string best = library_.entry({ bank_, hash }) ? bank_ : ""; if (best.empty()) for (auto& b : library_.banks()) if (isRomBank(b.path) && library_.entry({ b.path, hash }) && (best.empty() || b.path.find("K2VX") != std::string::npos || (b.path.find("6.0") != std::string::npos && best.find("K2VX") == std::string::npos))) best = b.path;
+    try { if (!best.empty()) return library_.withNeeds({ best, hash }); } catch (const std::exception&) {}
+    return {};
+}
 std::pair<ObjectPtr, Objects> Session::playing() const {
-    auto s = get(); auto o = s->at(s->root); auto p = as<Program>(o);
+    auto s = get(); auto o = s->at(s->root);
+    if (auto q = as<QuickBank>(o)) { int h = q->entry(entry_); auto all = h ? find(h) : Objects(); auto i = all.find(h); return { i == all.end() ? nullptr : i->second, std::move(all) }; } auto p = as<Program>(o);
     if (p && (solo_ >= 0 || !mute_.empty()) && prog::whyNotEditable(*p).empty()) {
         prog::Ptr out;
         for (int i = 0; i < p->layers(); ++i) if (solo_ >= 0 ? i == solo_ : !mute_.count(i)) { auto one = prog::takeLayer(p, i); out = out ? prog::putLayer(out, one) : one; }

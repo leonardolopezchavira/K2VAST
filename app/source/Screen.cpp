@@ -125,7 +125,7 @@ Screen::Screen(K2VastProcessor& x) : p(x), cells(x) {
     auto go = [this](int d) { auto q = as<Program>(object()); if (!q || !q->layers()) return; layer = (layer + d + q->layers()) % q->layers(); block = -1; subPage = 0; refresh(); };
     prev_.onClick = [go] { go(-1); }; next_.onClick = [go] { go(1); }; solo_.onClick = [this] { session().setSolo(layer); }; mute_.onClick = [this] { session().setMute(layer); }; compare_.onClick = [this] { session().setCompare(!session().compare()); }; back_.onClick = [this] { session().back(); };
 }
-static bool editable(const ObjectPtr& o) { if (auto q = as<Program>(o)) return prog::whyNotEditable(*q).empty(); if (auto k = as<Keymap>(o)) return kv::keymap::whyNotEditable(*k).empty(); if (auto s = as<Setup>(o)) return kv::setup::whyNotEditable(*s).empty(); if (o && o->type() == Effect_) return kv::effect::whyNotEditable(*o).empty(); return as<Sample>(o) != nullptr; }
+static bool editable(const ObjectPtr& o) { if (auto q = as<Program>(o)) return prog::whyNotEditable(*q).empty(); if (auto k = as<Keymap>(o)) return kv::keymap::whyNotEditable(*k).empty(); if (auto s = as<Setup>(o)) return kv::setup::whyNotEditable(*s).empty(); if (auto b = as<QuickBank>(o)) return b->known(); if (o && o->type() == Effect_) return kv::effect::whyNotEditable(*o).empty(); return as<Sample>(o) != nullptr; }
 String Screen::signature() {
     auto o = object(); String s = String(look::screenIndex()) + "/" + tab + "/"; if (!o) return s + "none"; s << o->hash << "/" << int(session().compare()) << "/" << session().ref().hash << String::fromUTF8(session().ref().bank.c_str());
     if (auto q = as<Program>(o); q && editable(o)) {
@@ -133,13 +133,14 @@ String Screen::signature() {
         s << f(layer, prog::algorithmField()) << "/"; for (auto& b : prog::blocks(*q, layer)) s << b.code << ","; s << f(layer, prog::field("keymap", "stereo")) << f(prog::Global, prog::field("common", "globals")) << f(layer, prog::ampModeField());
     } else if (auto k = as<Keymap>(o); k && editable(o)) { s << "/" << velocity << "/" << key << "/" << String(kv::keymap::ranges(*k).size()); }
     else if (o->type() == Effect_ && editable(o)) s << "/" << kv::effect::type(*as<Plain>(o));
+    else if (auto b = as<QuickBank>(o)) { s << "/" << session().entry(); for (int i = 0; i < QuickBank::Entries; ++i) s << "," << b->entry(i); }
     else if (as<Sample>(o)) s << "/" << sound << "/" << process.function << "/" << u8(process.name) << int(process.copied != nullptr);
     else if (auto u = as<Setup>(o); u && editable(o)) { s << "/" << zone << "/" << int(u->data[2]); for (int z = 0; z < 3; ++z) s << int(kv::setup::isLocal(*u, z)) << "." << u->programID(z); }
     return s;
 }
 void Screen::openTab(const String& t) { closePicker(); tab = t; block = -1; subPage = 0; refresh(); }
 void Screen::buildTabs() {
-    StringArray names; auto o = object(); if (o) { if (as<Program>(o) && editable(o)) names = { "Overview", "Envelopes", "LFO+", "Keymap", "Layer", "Output", "Effect", "Common" }; else if (editable(o)) { names = { as<Keymap>(o) ? "Key Ranges" : as<Setup>(o) ? "Zones" : o->type() == Effect_ ? "Parameters" : "Sample" }; if (as<Sample>(o)) names.add("Process"); } else names = { "Overview" }; names.add("Actions"); names.add("Notes"); }
+    StringArray names; auto o = object(); if (o) { if (as<Program>(o) && editable(o)) names = { "Overview", "Envelopes", "LFO+", "Keymap", "Layer", "Output", "Effect", "Common" }; else if (editable(o)) { names = { as<Keymap>(o) ? "Key Ranges" : as<Setup>(o) ? "Zones" : o->type() == Effect_ ? "Parameters" : o->type() == QABank_ ? "Entries" : "Sample" }; if (as<Sample>(o)) names.add("Process"); } else names = { "Overview" }; names.add("Actions"); names.add("Notes"); }
     if (!names.contains(tab) && !names.isEmpty()) tab = names[0];
     bool same = names.size() == int(tabs_.size()); for (int i = 0; same && i < names.size(); ++i) same = tabs_[size_t(i)]->getButtonText() == names[i];
     if (!same) { tabs_.clear(); for (auto& n : names) { auto b = std::make_unique<ScreenButton>(n); b->onClick = [this, n] { openTab(n); }; addAndMakeVisible(*b); tabs_.push_back(std::move(b)); } resized(); }
@@ -153,7 +154,7 @@ void Screen::refresh(bool force) {
         if (!force && page_ && ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown() && !pending_) { pending_ = true; Timer::callAfterDelay(120, [safe = SafePointer<Screen>(this)] { if (safe) { safe->pending_ = false; safe->refresh(); } }); repaint(); return; } // a control in use must not go away
         if (pending_ && ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) return;
         int y = page_ && sig.upToFirstOccurrenceOf("/", false, false) == made_.upToFirstOccurrenceOf("/", false, false) ? view_.getViewPositionY() : 0; made_ = sig; if (range) range(0, 127);
-        std::unique_ptr<Page> n; if (o) { if (tab == "Actions") n = actionsPage(*this); else if (tab == "Notes") n = notesPage(*this); else if (editable(o)) n = q ? programPage(*this, tab) : as<Keymap>(o) ? keymapPage(*this) : as<Setup>(o) ? setupPage(*this) : o->type() == Effect_ ? effectPage(*this) : tab == "Process" ? processPage(*this) : samplePage(*this); }
+        std::unique_ptr<Page> n; if (o) { if (tab == "Actions") n = actionsPage(*this); else if (tab == "Notes") n = notesPage(*this); else if (editable(o)) n = q ? programPage(*this, tab) : as<Keymap>(o) ? keymapPage(*this) : as<Setup>(o) ? setupPage(*this) : o->type() == Effect_ ? effectPage(*this) : o->type() == QABank_ ? quickPage(*this) : tab == "Process" ? processPage(*this) : samplePage(*this); }
         later([old = std::shared_ptr<Page>(std::move(page_))] {}); page_ = std::move(n); view_.setViewedComponent(page_.get(), false); layoutPage(); view_.setViewPosition(0, y);
     }
     bool prog = q && editable(o); for (auto* b : { &prev_, &next_, &solo_, &mute_ }) b->setVisible(prog); compare_.setVisible(o != nullptr); compare_.setEnabled(session().compare() || session().modified()); back_.setVisible(session().get()->path.size() > 1);
@@ -169,7 +170,7 @@ void Screen::resized() {
 }
 void Screen::paint(Graphics& g) {
     auto& s = screen(); g.fillAll(s.bg); g.setColour(Colour(0xff0b0b10)); g.drawRect(getLocalBounds(), 6); auto r = getLocalBounds().reduced(20, 15).toFloat(); auto o = object(); auto top = r.removeFromTop(28); g.setColour(s.head); g.fillRect(top); top = top.reduced(10, 0);
-    auto q = as<Program>(o); auto snap = session().get(); String kind = !o ? "K2VAST" : q ? "EditProg:" : as<Keymap>(o) ? "EditKeymap:" : as<Setup>(o) || o->type() == SetupK25_ ? "EditSetup:" : as<Sample>(o) ? "EditSample:" : o->type() == Effect_ ? "EditEffect:" : "Object:";
+    auto q = as<Program>(o); auto snap = session().get(); String kind = !o ? "K2VAST" : q ? "EditProg:" : as<Keymap>(o) ? "EditKeymap:" : as<Setup>(o) || o->type() == SetupK25_ ? "EditSetup:" : as<Sample>(o) ? "EditSample:" : o->type() == Effect_ ? "EditEffect:" : o->type() == QABank_ ? "QuickAccess:" : "Object:";
     text(g, kind + (o ? tab : String()), top, 16, s.headText); String right = o ? u8(library::fs::u8path(session().ref().bank).filename().u8string()) : String(); if (q && q->layers()) right << (right.isEmpty() ? "" : "  ") << "<>Layer " << layer + 1 << "/" << q->layers(); text(g, right, top.withTrimmedLeft(top.getWidth() / 2), 16, s.headText, J::centredRight); r.removeFromTop(8); auto t = r.removeFromTop(38);
     if (!o) { text(g, "No sound is open.", t, 32, s.text); text(g, p.shared().ready() && p.library().count() == 0 ? "The library is empty. Choose File, then Import Files, to add your .krz files." : "Choose a sound in the library, or make a new one.", r.removeFromTop(30), 16, s.text); return; }
     text(g, String(o->id()) + " " + u8(o->name) + (session().modified() ? "*" : ""), t.withRight(float(back_.isVisible() ? back_.getX() : prev_.isVisible() ? prev_.getX() : compare_.getX()) - 10), 32, s.c2);

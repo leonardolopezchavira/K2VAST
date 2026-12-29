@@ -106,6 +106,12 @@ std::string Setup::problem() const {
 int Setup::programID(int z) const { auto at = size_t(Head + z * Zone + 2); return data[at] << 8 | data[at + 1]; }
 int Setup::ownProgram(int z) const { return (data[size_t(Head + z * Zone + 6)] & 3) == 1 ? 0 : programID(z); }
 bool Setup::zoneOn(int z) const { return (data[size_t(Head + z * Zone + 6)] & 3) != 3; }
+std::shared_ptr<const QuickBank> QuickBank::make(int hash, const std::string& name) { auto o = std::make_shared<QuickBank>(hash, name, Bytes(Size)); o->data[3] = Entries; o->data[5] = 2; return o; }
+bool QuickBank::known() const { return data.size() == Size && data[2] == 0 && data[3] == Entries && data[4] == 0 && data[5] == 2; }
+int QuickBank::entry(int i) const { if (!known() || i < 0 || i >= Entries) return 0; auto at = size_t(6 + 2 * i); int h = data[at] << 8 | data[at + 1]; return (hashType(h) == Program_ || hashType(h) == Setup_) && hashID(h) ? h : 0; }
+std::shared_ptr<const QuickBank> QuickBank::withEntry(int i, int h) const { auto o = std::make_shared<QuickBank>(*this); if (known() && i >= 0 && i < Entries) { auto at = size_t(6 + 2 * i); o->data[at] = uint8_t(h >> 8); o->data[at + 1] = uint8_t(h); } return o; }
+std::vector<int> QuickBank::dependants() const { std::set<int> s; for (int i = 0; i < Entries; ++i) if (int h = entry(i)) s.insert(h); return sorted(s); }
+ObjectPtr QuickBank::withLinks(const Links& m) const { std::shared_ptr<const QuickBank> o; for (int i = 0; i < Entries; ++i) if (auto x = m.find(entry(i)); entry(i) && x != m.end() && x->second != entry(i)) o = (o ? *o : *this).withEntry(i, x->second); return o; }
 std::vector<int> Setup::dependants() const {
     std::set<int> s; if (!problem().empty()) return {};
     for (int z = 0; z < Zones; ++z) if (int id = ownProgram(z); id > 0 && id < 1000) s.insert(makeHash(id, Program_));
@@ -319,6 +325,7 @@ ObjectPtr makeObject(int hash, const std::string& name, const Bytes& body, std::
             return s;
         }
     }
+    if (hashType(hash) == QABank_) return std::make_shared<QuickBank>(hash, name, body);
     return std::make_shared<Plain>(hash, name, body);
 }
 static ObjectPtr parseObject(Reader& r, std::vector<std::string>& warnings) {
@@ -423,7 +430,7 @@ std::vector<int> importObjects(Objects& target, Objects pool, Fill mode, int sta
         if (!map.empty()) for (auto& [h, o] : pool) if (auto n = o->withLinks(map)) o = n;
     };
     phase([](int t) { return t == Sample_; }); phase([](int t) { return t == Keymap_; });
-    phase([](int t) { return t == Program_; }); phase([](int) { return true; });
+    phase([](int t) { return t == Program_; }); phase([](int t) { return t != QABank_; }); phase([](int) { return true; });
     return added;
 }
 std::vector<int> dependantsRecursive(const Objects& all, int hash) {

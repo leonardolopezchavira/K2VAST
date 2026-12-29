@@ -56,6 +56,10 @@ public:
     // ---- layers that are heard, for a program
     void setSolo(int layer) { solo_ = solo_ == layer ? -1 : layer; tell(true); } int solo() const { return solo_; }
     void setMute(int layer) { if (!mute_.erase(layer)) mute_.insert(layer); tell(true); } bool muted(int layer) const { return mute_.count(layer) != 0; }
+    /** the entry of a Quick Access bank that plays, 0 to 9 */
+    void setEntry(int i) { entry_ = i; tell(true); } int entry() const { return entry_; }
+    /** a program or setup of the open bank, or a built-in one from the ROM banks of the library */
+    Objects find(int hash) const;
     /** what the engine must play now */
     std::pair<ObjectPtr, Objects> playing() const;
 
@@ -65,6 +69,6 @@ private:
     void set(Snapshot); void tell(bool sound) { if (changed) changed(sound); }
     Library& library_; mutable std::mutex lock_;
     std::shared_ptr<const Snapshot> now_ = std::make_shared<Snapshot>(), saved_;
-    std::vector<Step> undo_, redo_; Ref ref_; std::string bank_; bool compare_ = false, new_ = false; int solo_ = -1; std::set<int> mute_;
+    std::vector<Step> undo_, redo_; Ref ref_; std::string bank_; bool compare_ = false, new_ = false; int solo_ = -1, entry_ = 0; std::set<int> mute_;
 };
 }

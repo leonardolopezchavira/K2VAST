@@ -249,7 +249,7 @@ Ref Library::add(const std::string& bank, const ObjectPtr& root, const Objects& 
     std::lock_guard<std::recursive_mutex> l(lock_); Objects all = everything(bank), pool = from; pool[root->hash] = root; Links links; std::map<int, int> effects;
     std::vector<int> need = dependantsRecursive(pool, root->hash); need.push_back(root->hash);
     std::set<int> fx; for (int h : need) { if (auto p = as<Program>(pool.at(h)); p && p->problem.empty()) fx.insert(prog::effectHash(prog::segData(*p, prog::Global, prog::FX)[1])); if (auto u = as<Setup>(pool.at(h)); u && u->problem().empty()) fx.insert(prog::effectHash(u->data[2])); }
-    std::vector<int> order; for (int t : { int(Sample_), int(Keymap_), int(Effect_), int(Program_), int(Setup_) }) { if (t == Effect_) { for (int h : fx) if (pool.count(h)) order.push_back(h); } else for (int h : need) if (hashType(h) == t && h != root->hash) order.push_back(h); }
+    std::vector<int> order; for (int t : { int(Sample_), int(Keymap_), int(Effect_), int(Program_), int(Setup_), int(QABank_) }) { if (t == Effect_) { for (int h : fx) if (pool.count(h)) order.push_back(h); } else for (int h : need) if (hashType(h) == t && h != root->hash) order.push_back(h); }
     if (std::find(order.begin(), order.end(), root->hash) == order.end()) order.push_back(root->hash);
     int result = 0;
     for (int h : order) {

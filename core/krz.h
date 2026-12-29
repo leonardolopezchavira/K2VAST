@@ -82,6 +82,22 @@ public:
     std::string description() const override;
 };
 
+/** a Quick Access bank: ten programs or setups, for the keys 0 to 9 */
+class QuickBank : public Plain {
+public:
+    static constexpr int Entries = 10, Size = 26;
+    using Plain::Plain;
+    static std::shared_ptr<const QuickBank> make(int hash, const std::string& name);
+    std::shared_ptr<Object> clone() const override { return std::make_shared<QuickBank>(*this); }
+    /** false: the data has another form, and is kept as it is */
+    bool known() const;
+    /** the hash of a program or setup, or 0 */
+    int entry(int i) const;
+    std::shared_ptr<const QuickBank> withEntry(int i, int hash) const;
+    std::vector<int> dependants() const override;
+    ObjectPtr withLinks(const Links&) const override;
+};
+
 struct Segment { int tag; Bytes data; bool operator==(const Segment& o) const { return tag == o.tag && data == o.data; } };
 int segmentLength(int tag);
 

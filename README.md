@@ -1,9 +1,12 @@
+<img src="app/resources/icon.png" width="96" alt="">
+
 # K2VAST
 
 A software synthesizer that creates, edits and plays Kurzweil K2000 programs, setups and keymaps. It is made as a standalone app, a VST3 and an Audio Unit, in C++.
 
-**This is work in progress.** [docs/status.md](docs/status.md) says what works now.
+**This is work in progress.** [Status](docs/status.md) says what works now, and what does not.
 
+- [Installing K2VAST on a Mac](docs/install.md)
 - [Objective and requirements](docs/requirements.md)
 - [Stage 1 plan](docs/stage-1-plan.md)
 

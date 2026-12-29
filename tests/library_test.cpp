@@ -3,7 +3,7 @@
 #include "test.h"
 #include <chrono>
 using namespace objects; using namespace kv::library;
-int main() {
+static void quick(); int main() { quick();
     auto root = fs::temp_directory_path() / ("k2vast-lib-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())), in = root / "in"; fs::create_directories(in / "sub");
     auto file = bank({ sine(200, 440), sine(201, 660), keys(200, 200), keys(201, 201), program(200, 200), program(201, 201), program(202, 5), program(203, 444), setup::newSetup(200, "Split", { 200, 201 }) });
     auto save = [&](const char* n, const Objects& o) { writeFileBytes(in / n, writeFile(o, false)); }; save("one.krz", file); save("sub/two.KRZ", file); writeFileBytes(in / "bad.krz", Bytes(100, 7));
@@ -32,4 +32,10 @@ int main() {
     auto t = now(); Library x; x.open(root / "big"); double first = ms(t); t = now(); Library y; y.open(root / "big"); double second = ms(t); t = now(); Query z; z.text = "test 512"; auto hits = y.find(z).size(); double search = ms(t);
     printf("       %zu objects: first scan %.0f ms, next start %.0f ms, search %.1f ms\n", y.count(), first, second, search); same("found", hits, 60u);
     fs::remove_all(root); printf(failures ? "%d failed\n" : "All passed\n", failures); return failures ? 1 : 0;
+}
+
+static void quick() {
+    int h = *hashFor(200, QABank_); auto q = QuickBank::make(h, "Quick"); same("quick bank: number", hashID(h), 200); q = q->withEntry(3, makeHash(250, Program_))->withEntry(9, makeHash(201, Setup_)); same("its needs", q->dependants().size(), size_t(2)); same("empty", q->entry(0), 0);
+    auto file = writeFile({ { h, q }, { makeHash(250, Program_), objects::program(250, 1) } }); auto back = readFile(file).objects; auto r = std::dynamic_pointer_cast<const QuickBank>(back.at(h)); ok("comes back from a file", r && r->body() == q->body());
+    Objects target{ { makeHash(200, Program_), objects::program(200, 1) } }; Objects in{ { h, q }, { makeHash(250, Program_), objects::program(250, 1) }, { makeHash(201, Setup_), kv::setup::newSetup(201, "S", { 250 }) } }; target[makeHash(201, Setup_)] = kv::setup::newSetup(201, "Other", { 200 }); importObjects(target, in, Fill::Fill, 200); auto t = std::dynamic_pointer_cast<const QuickBank>(target.at(h)); same("the links follow a program", t->entry(3), makeHash(201, Program_)); same("and a setup", t->entry(9), makeHash(202, Setup_));
 }
