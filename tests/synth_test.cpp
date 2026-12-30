@@ -31,7 +31,8 @@ int main() {
     { // the numbers for the sound chips, as the original system writes them
       std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_voices.txt"); cases::Result r; int count = 0; auto rom = synth::sampleRom({});
       for (std::string line; std::getline(file, line); ++count) { std::istringstream in(line); auto original = cases::voices(in); auto c = cases::random(count); std::vector<std::string> problems; auto patch = synth::makePatch(*c.program, c.bank, {}, rom, problems); if (!patch) { r.wrong.push_back("no sound"); continue; } cases::compare(*patch, c, original, r); }
-      for (auto& w : r.wrong) printf("  %s\n", w.c_str()); printf("%d programs, %d voices, %d steps; the largest difference is %.3f dB\n", count, r.voices, r.steps, r.worst / 200); same("all programs are there", count, 80); ok("the control values are those of the original", r.wrong.empty()); }
+      for (auto& w : r.wrong) printf("  %s\n", w.c_str());
+      printf("%d programs, %d voices, %d steps; the largest difference is %.3f dB\n", count, r.voices, r.steps, r.worst / 200); same("all programs are there", count, 80); ok("the control values are those of the original", r.wrong.empty()); }
 
     { // programs with all kinds of sources
       std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_controls.txt"); int count = 0, differs = 0; auto rom = synth::sampleRom({});

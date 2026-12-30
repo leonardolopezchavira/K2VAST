@@ -16,7 +16,7 @@ using Tracks = std::vector<Track>;
 inline std::string text(const Tracks& all) { std::ostringstream o; o << all.size(); for (auto& t : all) { o << "  " << std::lround(t.start * 10) << ' ' << std::lround(t.end * 10) << ' ' << t.times.size(); double time = t.start; int rate = 0, level = 0; for (size_t i = 0; i < t.times.size(); ++i) { long d = std::lround((t.times[i] - time) * 10); o << ' ' << d << ' ' << t.rates[i] - rate << ' ' << t.levels[i] - level; time += double(d) / 10; rate = t.rates[i]; level = t.levels[i]; } } return o.str(); }
 inline Tracks tracks(std::istream& in) { size_t n = 0, m = 0; in >> n; Tracks all(n); for (auto& t : all) { in >> t.start >> t.end >> m; t.start /= 10; t.end /= 10; double time = t.start; int rate = 0, level = 0; for (size_t i = 0; i < m; ++i) { double d; int r, l; in >> d >> r >> l; t.times.push_back(time += d / 10); t.rates.push_back(rate += r); t.levels.push_back(level += l); } } return all; }
 
-inline int raw(const char* scale, double v) { auto& s = prog::scale(scale); int best = s.min; double d = 1e9; for (int r = s.min; r <= s.max; ++r) if (std::find(s.skip.begin(), s.skip.end(), r) == s.skip.end()) if (auto x = s.num(r); x && std::abs(*x - v) < d) { d = std::abs(*x - v); best = r; } return best; }
+inline int raw(const std::string& scale, double v) { auto& s = prog::scale(scale); int best = s.min; double d = 1e9; for (int r = s.min; r <= s.max; ++r) if (std::find(s.skip.begin(), s.skip.end(), r) == s.skip.end()) if (auto x = s.num(r); x && std::abs(*x - v) < d) { d = std::abs(*x - v); best = r; } return best; }
 /** a program to change step by step */
 struct Edit {
     prog::Ptr p; int layer = 0;
@@ -116,9 +116,15 @@ inline Scene random(int number) {
     const int layers = R(1, 3); for (int i = 1; i < layers; ++i) e.add(7 * i);
     for (int i = 0; i < layers; ++i) { // each layer shows its own source in its pitch, and has its own envelope
         e.on(i).amp(0, 100, R(0, 1) * .1).amp(3, R(20, 90), .1 * R(1, 6)).amp(4, 0, .1 * R(1, 4)).set("pitch", "src1", std::array{ 0, 1, 98, 100, 96, 97, 104, 107, 129 }[size_t(R(0, 8))]).set("pitch", "depth", raw("ct", 300));
-        if (maybe(3)) e.set("range", "loKey", R(40, 64)); if (maybe(3)) e.set("range", "hiKey", R(56, 80)); if (maybe(4)) e.set("range", "loVel", R(0, 4)); if (maybe(4)) e.set("range", "hiVel", R(0, 3)); if (maybe(4)) e.set("playing", "opaque", 1);
-        if (maybe(5)) e.set("playing", "trigger", 1); if (maybe(4)) e.set("playing", "minDelay", raw("delay", .05 * R(1, 6))).set("playing", "maxDelay", raw("delay", .05 * R(1, 6))).set("playing", "delaySrc", R(0, 1) * 100);
-        if (maybe(5)) e.set("enable", "enable", 1).set("enable", "enableMin", R(0, 60)).set("enable", "enableMax", R(61, 127)).set("enable", "enableSense", R(0, 1)); for (const char* p : { "susPedal", "sosPedal", "frzPedal", "ignRelease", "throughAttack", "untilDecay" }) if (maybe(6)) e.set("pedals", p, 1);
+        if (maybe(3)) e.set("range", "loKey", R(40, 64));
+        if (maybe(3)) e.set("range", "hiKey", R(56, 80));
+        if (maybe(4)) e.set("range", "loVel", R(0, 4));
+        if (maybe(4)) e.set("range", "hiVel", R(0, 3));
+        if (maybe(4)) e.set("playing", "opaque", 1);
+        if (maybe(5)) e.set("playing", "trigger", 1);
+        if (maybe(4)) e.set("playing", "minDelay", raw("delay", .05 * R(1, 6))).set("playing", "maxDelay", raw("delay", .05 * R(1, 6))).set("playing", "delaySrc", R(0, 1) * 100);
+        if (maybe(5)) e.set("enable", "enable", 1).set("enable", "enableMin", R(0, 60)).set("enable", "enableMax", R(61, 127)).set("enable", "enableSense", R(0, 1));
+        for (const char* p : { "susPedal", "sosPedal", "frzPedal", "ignRelease", "throughAttack", "untilDecay" }) if (maybe(6)) e.set("pedals", p, 1);
     }
     std::vector<Message> m{ { 0, 0xb0, 1, R(0, 127) } }; std::vector<int> down; int ms = 60; const int pedal = std::array{ 64, 64, 66, 69 }[size_t(R(0, 3))]; bool pressed = false;
     for (int i = 0; i < 9; ++i, ms += 70 + 10 * R(0, 14)) { int what = R(0, 9); if (what < 5 || down.empty()) { int k = R(40, 80); if (std::find(down.begin(), down.end(), k) != down.end()) continue; down.push_back(k); m.push_back({ ms, 0x90, k, R(1, 127) }); } else if (what < 8) { size_t n = size_t(R(0, int(down.size()) - 1)); m.push_back({ ms, 0x80, down[n], R(1, 127) }); down.erase(down.begin() + long(n)); } else { pressed = !pressed; m.push_back({ ms, 0xb0, pedal, pressed * 127 }); } }
@@ -137,7 +143,8 @@ inline std::vector<Scene> chosen() { auto o = all(); for (int i = 0; i < 60; ++i
 template <class Run, class From> void perform(player::SoundEngine& e, const Scene& s, Run&& run, From&& from) {
     auto midi = [&](int a, int b, int c) { uint8_t m[] = { uint8_t(a), uint8_t(b), uint8_t(c) }; e.midi(m, (a & 0xf0) == 0xd0 ? 2 : 3); }; auto load = [&](const Scene& x) { auto b = x.bank; b[x.program->hash] = x.program; e.load(x.program, b); };
     auto play = [&](const Scene& x) { for (int t = 0; t < x.length; t += 10) { for (auto& m : x.messages) if (m.ms == t) midi(m.status, m.key, m.value); run(10); } };
-    for (int k : { 1, 64, 66, 69 }) midi(0xb0, k, 0); midi(0xd0, 0, 0); midi(0xe0, 0, 64); auto first = before(); load(first); run(50); play(first); midi(0xb0, 120, 0);
+    for (int k : { 1, 64, 66, 69 }) midi(0xb0, k, 0);
+    midi(0xd0, 0, 0); midi(0xe0, 0, 64); auto first = before(); load(first); run(50); play(first); midi(0xb0, 120, 0);
     load(s); run(200); from(); play(s); for (int k : { 64, 66, 69 }) midi(0xb0, k, 0); midi(0xb0, 123, 0); midi(0xb0, 120, 0);
 }
 /** the voices of the new engine */
@@ -170,13 +177,15 @@ inline std::string compare(const Scene& s, const Tracks& original, const Tracks&
         for (size_t i = 0; i < a.times.size(); ++i) {
             double t = a.times[i], low = 1e9, high = -1e9, soft = 1e9, loud = -1e9; if (t < std::max(a.start, b.start) || t > std::min(a.end, b.end) - 25) continue;
             for (size_t k = size_t(std::lower_bound(b.times.begin(), b.times.end(), t - slack) - b.times.begin()); k < b.times.size() && b.times[k] <= t + slack; ++k) { double c = cents(b.rates[k]), l = synth::levelUnits(b.levels[k]) / 200; low = std::min(low, c); high = std::max(high, c); soft = std::min(soft, l); loud = std::max(loud, l); }
-            if (low > high) continue; double c = cents(a.rates[i]), l = synth::levelUnits(a.levels[i]) / 200; wrong(std::max(low - c, c - high), s.cents, "the pitch", t, c < low ? low : high, c); if (l > -60 || loud > -60) wrong(std::max(soft - l, l - loud), s.level, "the level", t, l < soft ? soft : loud, l);
+            if (low > high) continue;
+            double c = cents(a.rates[i]), l = synth::levelUnits(a.levels[i]) / 200; wrong(std::max(low - c, c - high), s.cents, "the pitch", t, c < low ? low : high, c); if (l > -60 || loud > -60) wrong(std::max(soft - l, l - loud), s.level, "the level", t, l < soft ? soft : loud, l);
         }
         return cost;
     };
     struct Pair { double cost; size_t a, b; }; std::vector<Pair> pairs; for (size_t a = 0; a < original.size(); ++a) for (size_t b = 0; b < mine.size(); ++b) pairs.push_back({ differ(original[a], mine[b], nullptr), a, b });
     std::stable_sort(pairs.begin(), pairs.end(), [](auto& x, auto& y) { return x.cost < y.cost; }); std::vector<bool> done(original.size()), used(mine.size());
     for (auto& x : pairs) if (!done[x.a] && !used[x.b]) { done[x.a] = used[x.b] = true; if (x.cost > 1) { std::string why; differ(original[x.a], mine[x.b], &why); o << (o.str().empty() ? "" : "; ") << "voice of " << std::lround(original[x.a].start) << " ms: " << why; } }
-    if (!o.str().empty()) o << " |" << list(mine) << "; original" << list(original); return o.str();
+    if (!o.str().empty()) o << " |" << list(mine) << "; original" << list(original);
+    return o.str();
 }
 }

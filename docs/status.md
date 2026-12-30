@@ -45,13 +45,18 @@ Both synths played the same notes with 1,495 programs and 753 setups of five ROM
 
 ## Stage 2, the new engine
 
-Steps 1 and 2 of 8, the preparation and the first sound, are done. K2VAST still plays with the original system. The new engine is only for tests: it plays the first layer of a program, without DSP functions, controllers and effects, and says what it leaves out.
+Steps 1 to 3 of 8, the preparation, the first sound and the control part, are done. K2VAST still plays with the original system. The new engine is only for tests: it plays programs with all their layers and controllers, but without DSP functions and effects, and says what it leaves out.
 
 - **Sound of step 2:** `synth/` plays samples from the ROMs and your own ones in the four playback modes, with keymaps, loops, alternate start, stereo, the amplitude envelope and the envelope that is stored with each sample. Old notes ring out when you load another sound.
 - **Same control values:** `tests/original_test` plays 146 notes with both engines: piano, organ, 40 notes of factory keymaps, and 80 programs with random settings. Pitch, output and playback mode are the same, and each level is within 0.2 dB (at the soft start of an attack; elsewhere 0.1 dB) every 10 ms. Some envelope segments are 20 ms longer in the original system, from the way it rounds; the new engine takes the time that the program has.
 - **Same sound:** for the piano, the organ and the factory keymaps, each third of an octave is within 0.5 dB. For most notes, the difference is more than 40 dB below the sound.
+- **Control part of step 3:** the three envelopes and their control, both ASRs, both LFOs with all shapes, the four FUNs, all control sources, key and velocity tracking, the layer rules (ranges, enable, delay, triggers, pedals, release options), mono mode, legato, portamento, pitch bend and Globals. All of it is written from the manual and from measurements.
+- **Factory programs:** for 4098 of 4222 layers (97%) from all five setup ROMs, the pitch and the level are the same as in the original system at each step of 20 ms. Most of the other layers use Globals.
+- **Made programs:** 60 programs with random chains of control sources: 45 are the same all the time. In the others, a small difference in time or rounding grows in the chain. The test permits 25%.
+- **Layers, pedals and mono mode:** 218 short pieces, one or more for each function, are the same. Of 320 random phrases, 313 are the same.
+- **Known differences:** the FUN equation `warp4(a,b)` is not there, so a program that uses it must stay on the original system. In mono mode without legato, a note that comes during the delay of a layer can start that layer in a different way. The time at which a shared (Globals) LFO, ASR or FUN starts can differ. In the first 40 ms of a note, a crossfade from the note's own sources can differ.
 - **Load:** with 24 voices, the new engine needs 2 to 4% of a core of the test computer (2.1 GHz Xeon), and the original system about 20% for the same notes.
-- **Tests without ROMs:** `tests/synth_test` compares the new engine with stored values of the original system, for programs with a sound that the test makes.
+- **Tests without ROMs:** `tests/synth_test` compares the new engine with stored values of the original system, for programs with a sound that the test makes: 80 programs for the first sound, 60 for the control sources, and 278 short pieces for layers, pedals and mono mode. It also makes sure that the audio thread takes no memory.
 
 - **Factory sounds from the files:** `core/setup_rom` reads the programs, setups, keymaps, samples and effects of a setup ROM without starting the original system. For all five versions they are byte for byte the same as the ones that the running system shows. The library now gets them in this way, in less than a second for all versions instead of more than a minute.
 - **Recorder:** `player/chip_log` gives every value that the original system writes to the sound chips and the effects unit, with its time. `tools/chip_log.cpp` writes it to a file.
@@ -64,7 +69,7 @@ Steps 1 and 2 of 8, the preparation and the first sound, are done. K2VAST still 
 
 - An Apple developer signature.
 - A Windows version.
-- Stage 2, the new engine: steps 3 to 8.
+- Stage 2, the new engine: steps 4 to 8.
 
 ## Limits
 

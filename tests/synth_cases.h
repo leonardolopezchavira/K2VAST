@@ -43,7 +43,7 @@ constexpr int Controlled = 60, MayDiffer = 25; // so many of these programs, and
 inline Case controlled(int number) {
     std::mt19937 g(uint32_t(number) * 104729u + 3); auto R = [&](int a, int b) { return int(g() % unsigned(b - a + 1)) + a; };
     Case c = random(number + 5000); c.name = "controlled " + std::to_string(number); auto p = c.program; auto put = [&](const prog::Field& f, int v) { p = prog::set(p, 0, f, v); }; auto set = [&](const char* group, const char* id, int v) { put(prog::field(group, id), v); };
-    auto raw = [&](const char* scale, double from, double to) { auto& s = prog::scale(scale); for (;;) { int r = R(s.min, s.max); auto v = s.num(r); if (v && *v >= from && *v <= to && std::find(s.skip.begin(), s.skip.end(), r) == s.skip.end()) return r; } };
+    auto raw = [&](const std::string& scale, double from, double to) { auto& s = prog::scale(scale); for (;;) { int r = R(s.min, s.max); auto v = s.num(r); if (v && *v >= from && *v <= to && std::find(s.skip.begin(), s.skip.end(), r) == s.skip.end()) return r; } };
     // without what takes part of a cent or a unit
     set("pitch", "fineHz", 0); set("pitch", "keyTrack", R(-8, 8)); set("pitch", "coarse", R(-20, -8)); set("keymap", "playback", 0); set("keymap", "stereo", 0); set("keymap", "altSwitch", 0); c.velocity = R(1, 127); c.key = R(40, 80); c.held = .02 * R(20, 60); c.after = .3;
     static const std::vector<int> outer{ 1, 1, 35, 33, 36, 37, 64, 74, 98, 99, 100, 101, 105, 106, 107, 96, 97, 125, 126, 123, 127, 128, 150, 180, 192, 210, 230 }, own{ 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122 };
@@ -54,10 +54,11 @@ inline Case controlled(int number) {
         else if (f.id == "minRate" || f.id == "maxRate") put(f, raw("lfoRate", .1, 12)); else if (f.id == "phase") put(f, R(0, 3)); else if (f.id == "mode") put(f, R(0, 2)); else if (f.id == "delay" || f.id == "attack" || f.id == "release") put(f, R(0, 1) ? raw("time", .02, .4) : 0); else put(f, R(0, 3) || f.id != "rateCtl" ? source() : 0);
     }
     for (int tag : { prog::ENV2, prog::ENV3 }) { auto& e = prog::envelope(tag); for (auto& x : e.points) { if (x.level) put(*x.level, R(-100, 100)); put(x.time, R(0, 3) ? raw("time", .02, .4) : 0); } if (R(0, 1)) { put(e.loop, R(1, 3)); put(e.count, R(0, 4)); } }
-    if (R(0, 2) == 0) for (auto& group : prog::envctlGroups()) for (auto& f : group.fields) if (f.kind == prog::Kind::Source) put(f, source()); else put(f, R(0, 1) ? raw("envScale", .4, 2.5) : 0);
+    if (R(0, 2) == 0) for (auto& group : prog::envctlGroups()) for (auto& f : group.fields) put(f, f.kind == prog::Kind::Source ? source() : R(0, 1) ? raw("envScale", .4, 2.5) : 0);
     set("pitch", "src1", source()); set("pitch", "depth", raw("ct", -1200, 1200)); if (R(0, 1)) { set("pitch", "src2", source()); set("pitch", "depthCtl", source()); set("pitch", "minDepth", raw("ct", -600, 600)); set("pitch", "maxDepth", raw("ct", -600, 600)); }
     auto page = prog::inputFields(4, "AMP"); put(page[3], source()); put(page[4], R(-20, 6)); if (R(0, 1)) { put(page[5], source()); put(page[6], source()); put(page[7], R(-15, 5)); put(page[8], R(-15, 5)); } if (R(0, 2) == 0) { set("crossfade", "xfade", source()); set("crossfade", "xfadeSense", R(0, 1)); }
-    for (const char* v : { "vtrig1", "vtrig2" }) set("vtrig", v, R(0, 7)); set("vtrig", "vtrigSense1", R(0, 1)); set("playing", "bendMode", R(0, 1)); p = prog::set(p, prog::Global, prog::field("common", "bendRange"), raw("ct", -400, 400));
+    for (const char* v : { "vtrig1", "vtrig2" }) set("vtrig", v, R(0, 7));
+    set("vtrig", "vtrigSense1", R(0, 1)); set("playing", "bendMode", R(0, 1)); p = prog::set(p, prog::Global, prog::field("common", "bendRange"), raw("ct", -400, 400));
     for (int i = R(0, 6), ms = 10; i > 0; --i) { ms += 20 * R(1, 12); if (ms < c.held * 1000 - 30) c.events.push_back({ ms, std::array{ 1, 1, 74, 128, 129 }[size_t(R(0, 4))], R(0, 2) ? R(0, 127) : R(0, 1) * 127 }); }
     c.bank.erase(c.program->hash); c.program = p; c.bank[p->hash] = p; return c;
 }
