@@ -34,6 +34,15 @@ inline Edit plain() {
 }
 
 inline Objects all_bank() { return objects::bank({ objects::sine(200, 440, 2), objects::sine(201, 880, 2), objects::keys(200, 200) }); }
+/** a keymap with four samples of another pitch and volume, from the keys 0, 51, 59 and 67 on */
+inline Objects split_bank(int flags = 0) {
+    Objects o; auto k = keymap::newKeymap(200, "Split"); const int from[] = { 0, 39, 47, 55, 128 };
+    for (int i = 0; i < 4; ++i) {
+        auto s = std::make_shared<Sample>(*as<Sample>(objects::sine(200 + i, 220 * (i + 1), 1))); for (auto& h : s->headers) { h.loop = h.start + 1000 * (i + 1); h.volumeAdjust = 9 - 5 * i; h.flags |= flags; }
+        o[s->hash] = s; k = keymap::assign(k, 0, from[i], from[i + 1] - 1, 200 + i, 1); k = keymap::shiftVolume(k, 0, from[i], from[i + 1] - 1, -6 * i); k = keymap::shiftTuning(k, 0, from[i], from[i + 1] - 1, 10 * i);
+    }
+    o[k->hash] = k; return o;
+}
 inline std::vector<Scene> all() {
     constexpr int On = 0x90, Up = 0x80, Ctl = 0xb0; std::vector<Scene> o; auto bank = all_bank();
     auto add = [&](const std::string& name, const Edit& e, std::vector<Message> m, int length = 600) { o.push_back({ name, e.p, bank, std::move(m), length }); };
@@ -105,6 +114,12 @@ inline std::vector<Scene> all() {
     { std::vector<Message> m; for (int i = 0; i < 30; ++i) m.push_back({ i * 30, On, 40 + i * 11 % 30, 100 }); for (int i = 0; i < 30; ++i) m.push_back({ 1000, Up, 40 + i, 64 }); spread(m); add("30 keys, mixed", plain(), m, 1700); m.clear(); for (int i = 0; i < 28; ++i) m.push_back({ i * 30, On, 80 - i, 100 }); for (int i = 0; i < 28; ++i) m.push_back({ 1000, Up, 80 - i, 64 }); spread(m); add("28 keys down", plain(), m, 1700); }
     { std::vector<Message> m; for (int i = 0; i < 28; ++i) { m.push_back({ i * 30, On, 40 + i, 100 }); if (i % 3) m.push_back({ i * 30 + 50, Up, 40 + i, 64 }); } for (int i = 0; i < 28; i += 3) m.push_back({ 1000, Up, 40 + i, 64 }); std::stable_sort(m.begin(), m.end(), [](auto& a, auto& b) { return a.ms < b.ms; }); add("28 short notes", plain().amp(4, 0, 3), m, 1500); }
     add("all notes off", plain(), { { 0, On, 60, 100 }, { 60, On, 72, 100 }, { 200, Ctl, 123, 0 } }, 800);
+    // ---- a portamento plays the sample of each key on its way
+    auto across = plain().amp(0, 100, 0).amp(3, 100, 0).common("mono", 1).common("porta", 1); const std::vector<Message> up{ { 0, On, 48, 100 }, { 310, On, 71, 100 }, { 1010, Up, 71, 64 }, { 1610, Up, 48, 64 } };
+    for (int flags : { 0, 0x80, 1, 2 }) { bank = split_bank(flags); auto n = "samples " + std::to_string(flags); for (int rate : { 64, 88 }) add(n + ", rate " + std::to_string(rate), Edit(across).common("portaRate", rate), up, 1900); }
+    bank = split_bank(); for (int mode : { 1, 2 }) add("samples, playback " + std::to_string(mode), Edit(across).common("portaRate", 80).set("keymap", "playback", mode), up, 1900);
+    add("samples, legato", Edit(across).common("legato", 0).common("portaRate", 80), up, 1900); add("samples, no portamento", Edit(across).common("legato", 0).common("porta", 0), up, 1900); add("samples, timbre", Edit(across).common("portaRate", 80).set("keymap", "timbre", 5), up, 1900);
+    for (auto& s : o) if (!s.name.compare(0, 7, "samples")) s.cents = 25, s.slack = 55; // in the original, the volume changes 10 ms before the sample in one glide, and 10 ms after it in the next one
     for (auto& s : o) if (!s.name.compare(0, 9, "bend mode")) s.slack = 50; else if (s.name == "portamento time 64" || !s.name.compare(0, 9, "next note")) s.cents = 110; // a glide stops where the key goes up
     return o;
 }

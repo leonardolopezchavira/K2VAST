@@ -2,6 +2,7 @@
 // It does not change after it is made, and several notes can use it while another one already plays.
 #pragma once
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <string>
 #include "control.h"
@@ -22,7 +23,7 @@ struct Range { const int16_t* data = nullptr; int64_t size = 0, start = 0, loop 
 
 /** one sound of a sample */
 struct Zone {
-    const int16_t* data = nullptr; int64_t size = 0, start = 0, alt = 0, loop = 0, end = 0;
+    const int16_t* data = nullptr; int64_t size = 0, start = 0, alt = 0, loop = 0, end = 0, back = 0; // back: the place of the loop in the header, also if the sample does not loop
     int volume = 0, altVolume = 0 /* units */, maxPitch = 0 /* cents */; NaturalEnvelope envelope, altEnvelope; bool rings = false; // as drums do: the key up does not stop it
     bool backward = false, bothWays = false, looped = false, startsAtAlt = false; // for layers with the normal playback; the last one changes the places of start and alt
 };
@@ -55,7 +56,13 @@ struct Patch {
     double bend = 0 /* cents */, glideRate = 0 /* keys in a second */; bool mono = false, legato = false, glides = false, glidesAtStart = false, shares = false; ModSettings shared; // shares: the layers have ASR2, LFO2, FUN2 and FUN4 together
     /** side: 0 or 1, for the two keymaps of a stereo layer. alt: the sample begins at its alternate start */
     Start start(const Layer&, int side, int key, int velocity, bool alt) const;
+    /** A portamento reached this key. true: another sample begins here, and s is what the voice does with it */
+    bool follow(const Layer&, Start& s, double key, int velocity) const;
+private:
+    const Key& entry(const Layer&, int side, double key, int velocity) const;
 };
+/** how many keys a portamento goes on in a tick, for a rate in keys per second. The K2000 counts in 1/256 of a key */
+inline double glideStep(double rate) { double n = std::round(rate * TickSeconds * 256); return (n < 235 ? n : n - 1) / 256; }
 /** the pitch and the level of a voice, without its sources. The key can be between two keys, for a portamento */
 int centsOf(const Layer&, const Start&, double key, int velocity);
 double unitsOf(const Layer&, const Start&, double key, int velocity);

@@ -70,7 +70,7 @@ struct Maker {
                 if (!z.data) { if (h.end > h.start) say("The ROM with sample \"" + s->name + "\" is not there."); continue; }
             }
             z.start = h.start - base; z.end = h.end - base; auto inside = [&](int64_t x, int64_t otherwise) { return x >= 0 && x <= z.end ? x : otherwise; };
-            z.alt = inside(h.alt - base, z.start); z.loop = h.looped() ? inside(h.loop - base, z.start) : z.end;
+            z.alt = inside(h.alt - base, z.start); z.loop = h.looped() ? inside(h.loop - base, z.start) : z.end; z.back = inside(h.loop - base, z.start);
             z.volume = 100 * h.volumeAdjust; z.altVolume = 100 * h.altVolumeAdjust; z.maxPitch = h.maxPitch; z.rings = h.flags & 4; z.looped = h.looped(); z.bothWays = h.flags & 2; z.backward = !z.bothWays && h.flags & 1; z.startsAtAlt = h.flags & 8;
             int places = H * 32 - 32 - 32 * n; // from the field of this header to the first envelope
             z.envelope = natural(s->tail, s->recalcEnvelopes ? 0 : h.envelope - places - 8); z.altEnvelope = natural(s->tail, s->recalcEnvelopes ? 0 : h.altEnvelope - places - 6);
@@ -161,11 +161,14 @@ std::shared_ptr<Patch> makePatch(const Program& p, const Objects& bank, const Ob
 namespace {
 int byVelocity(int cents, int velocity) { return int(std::floor(cents * (2. * velocity / 127 - 1))); }
 }
+const Key& Patch::entry(const Layer& l, int side, double key, int velocity) const {
+    // The tracking of the keymap moves the key that finds the sample. The pitch goes on in cents
+    double moved = 6000 + l.keymapKeyTrack * (key - 60) + byVelocity(l.keymapVelTrack, velocity); int place = int(std::floor(moved / 100)) + l.transpose - l.timbre;
+    return (*l.keys[side])[size_t(velocity >> 4)][size_t(std::clamp(place - keymap::FirstNote, 0, 127))];
+}
 Start Patch::start(const Layer& l, int side, int key, int velocity, bool atAlt) const {
     Start s; s.side = side; if (!l.keys[side] || (side && !l.stereo)) return s;
-    // The tracking of the keymap moves the key that finds the sample. The pitch goes on in cents
-    int moved = 6000 + l.keymapKeyTrack * (key - 60) + byVelocity(l.keymapVelTrack, velocity), place = int(std::floor(moved / 100.)) + l.transpose - l.timbre;
-    auto& k = (*l.keys[side])[size_t(velocity >> 4)][size_t(std::clamp(place - keymap::FirstNote, 0, 127))]; if (k.zone[side] < 0) return s;
+    auto& k = entry(l, side, key, velocity); if (k.zone[side] < 0) return s;
     auto& z = zones[size_t(k.zone[side])]; atAlt = atAlt != z.startsAtAlt; bool ahead = l.playback == Playback::Normal || l.playback == Playback::Noise, alt = atAlt && z.alt != z.start && ahead;
     s.zone = &z; auto& r = s.range; r.data = z.data; r.size = z.size; r.mode = l.playback; r.start = atAlt ? z.alt : z.start; r.end = z.end; r.loop = z.loop;
     if (l.playback == Playback::Reverse) { r.loop = r.start; r.start = z.end; } else if (l.playback == Playback::BothWays) r.loop = r.start;
@@ -178,6 +181,13 @@ Start Patch::start(const Layer& l, int side, int key, int velocity, bool atAlt) 
     int fromKey = int(std::floor((key - 60) / 16.)), other = int(std::floor((60 - key) / 16.));
     s.pan = std::clamp(l.pan[side] + (l.panMode == 2 ? fromKey : l.panMode == 3 ? other : 0), -7, 7);
     return s;
+}
+// The new sample goes on in its loop, or at its end if it plays backward, also if its header has no loop. The volume in the header
+// counts only for the sample at the start of the note. The envelope, the playback mode and the pan stay
+bool Patch::follow(const Layer& l, Start& s, double key, int velocity) const {
+    static const Zone nothing; auto& k = entry(l, s.side, key, velocity); auto* z = k.zone[s.side] < 0 ? &nothing : &zones[size_t(k.zone[s.side])]; if (z == s.zone) return false;
+    s.zone = z; s.tuning = k.tuning; s.volume = 100 * k.volume; auto& r = s.range; if (r.mode == Playback::Noise) return true;
+    r.data = z->data; r.size = z->size; r.loop = z->back; r.end = z->end; r.start = r.mode == Playback::Reverse ? r.end : r.loop; return true;
 }
 int centsOf(const Layer& l, const Start& s, double key, int velocity) {
     int cents = 6000 + int(std::floor((l.keymapKeyTrack + l.keyTrack) * (key - 60) + 1e-6)) + byVelocity(l.keymapVelTrack, velocity) + byVelocity(l.velTrack, velocity) + 100 * (l.transpose + l.coarse) + l.fine + s.tuning;

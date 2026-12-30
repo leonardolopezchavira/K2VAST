@@ -9,6 +9,8 @@ public:
     void start(const Range&, int rate, uint32_t seed);
     /** the rate goes to this one within the next FramesPerStep frames */
     void glide(int rate);
+    /** another sample, at once */
+    void change(const Range& r, int rate) { if (r.mode != Playback::Noise) start(r, rate, 1); else glide(rate); }
     /** 1 is the largest value that a sample can have. frames: no more than are left of the glide */
     void render(float* out, int frames);
     static constexpr int Taps = 16;

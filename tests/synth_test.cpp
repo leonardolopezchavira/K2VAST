@@ -57,6 +57,11 @@ int main() {
     { // many notes, in blocks of each size; the 25th takes the voice of another one
       Player p; p.load(one, bank); for (int k = 0; k < 60; ++k) { p.midi(0x90, 36 + k, 90); p.run(.02, 1 + k * 7); } p.run(.2); ok("many notes", level(p.left) > .01 && std::all_of(p.left.begin(), p.left.end(), [](float x) { return std::isfinite(x) && std::abs(x) < 20; }));
       p.midi(0xb0, 120, 0); p.run(.5); p.run(1); ok("all sound off", level(p.left) < 1e-5); }
+    { // a portamento goes from one sample to the next one, in tune
+      auto split = keymap::assign(keys, 0, 54, 127, 201, 1); auto glide = one; for (auto* id : { "mono", "porta" }) glide = prog::set(glide, prog::Global, prog::field("common", id), 1); glide = prog::set(glide, prog::Global, prog::field("common", "portaRate"), 90);
+      auto loop = [](const ObjectPtr& o) { auto c = std::make_shared<Sample>(*as<Sample>(o)); for (auto& h : c->headers) h.loop = h.start; return c; };
+      Player p; p.load(glide, objects::bank({ loop(a440), loop(a880), split })); p.midi(0x90, 60, 100); p.run(1.5); p.run(.3); ok("the low sample", at(p.left, 440, 48000) > .01); p.midi(0x90, 72, 100); p.run(.6); p.run(.3); ok("the high sample", at(p.left, 1760, 48000) > .01 && at(p.left, 880, 48000) < .001, std::to_string(at(p.left, 1760, 48000)));
+      p.midi(0x80, 72, 64); p.run(.6); p.run(.3); ok("and back", at(p.left, 440, 48000) > .01 && at(p.left, 220, 48000) < .001, std::to_string(at(p.left, 440, 48000))); }
     { // stereo: each side has its own sound
       std::vector<std::vector<int16_t>> s(2); for (int i = 0; i < 44100; ++i) { s[0].push_back(int16_t(12000 * std::sin(2 * M_PI * 441 * i / 44100))); s[1].push_back(int16_t(12000 * std::sin(2 * M_PI * 882 * i / 44100))); }
       auto x = std::make_shared<Sample>(*as<Sample>(audio::build("Two", s, 44100, {})->withHash(makeHash(202, Sample_)))); Player p; auto r = p.e->load(x, objects::bank({ x })); ok("a stereo sample", r.ok && r.problems.empty()); p.midi(0x90, x->headers[0].rootKey, 100); p.run(.3); double l = at(p.left, 441, 48000), h = at(p.right, 882, 48000); ok("left and right", l > .01 && h > .01 && at(p.left, 882, 48000) < l * .02 && at(p.right, 441, 48000) < h * .02); }

@@ -9,7 +9,8 @@ public:
     /** The layer and its patch must live as long as the voice. glideFrom: the key where the pitch starts; it goes to its own key as fast as the patch says */
     void start(const Patch&, const Layer&, const Start&, const SourceValues& channel, int key, int velocity, double glideFrom, uint32_t seed);
     /** the next values, for the 10 ms that start now. The step after stop is silent */
-    struct Step { int level, rate; bool stop; };
+    /** range: another sample goes on from here, at once with this rate */
+    struct Step { int level, rate; bool stop; const Range* range = nullptr; };
     Step next(const Channel&);
     int firstLevel() const { return was_; }
     int firstRate() const { return rateWas_; }
@@ -35,13 +36,15 @@ private:
     void read(const SourceValues& channel);
     void tick(const Channel&);
     void publish();
+    double glided() const;
+    void follow(double at);
     int code(double envelope) const;
     int pitch() const;
     EnvelopeSpeeds speeds() const;
-    const Layer* layer_ = nullptr; Start start_;
+    const Patch* patch_ = nullptr; const Layer* layer_ = nullptr; Start start_;
     SourceValues values_{}; Mods mods_; Envelope env_[3]; double wheel_ = 0, fade_ = 0; EnvelopeSpeeds speeds_{ 1, 1, 1 };
     Random random_; double glide_ = 60, target_ = 60, glideStep_ = 1000, bend_ = 0; mutable double bent_ = 0; int note_ = 60, velocity_ = 0, was_ = 0, now_ = 0, rateWas_ = 0, rateNow_ = 0, step_ = 0, ticks_ = 0, since_ = -1, ended_ = -1, held_ = 0;
-    bool key_ = true, let_ = false, fallen_ = false, frozen_ = false, shared_ = false;
+    bool key_ = true, let_ = false, fallen_ = false, frozen_ = false, shared_ = false, moved_ = false;
 };
 /** what all voices share when Globals is on: ASR2, LFO2, FUN2 and FUN4 run on all the time, and their values belong to the channel */
 class SharedControl {

@@ -31,7 +31,7 @@ struct Voice {
     /** false: the voice is free again */
     template <class Tell> bool render(float (*out)[Resampler::Channels], int frames, const Channel& c, Tell&& tell) {
         for (int done = 0; done < frames;) {
-            if (frame == FramesPerStep) { auto s = control.next(c); if (s.stop) return false; if (fade < 0) tell(done, s.level, s.rate); from = to; to = s.level * 4096; frame = 0; if (s.rate != rate) player.glide(rate = s.rate); }
+            if (frame == FramesPerStep) { auto s = control.next(c); if (s.stop) return false; if (fade < 0) tell(done, s.level, s.rate); from = to; to = s.level * 4096; frame = 0; if (s.range) player.change(*s.range, rate = s.rate); else if (s.rate != rate) player.glide(rate = s.rate); }
             int n = std::min({ frames - done, FramesPerStep - frame, Piece }); float x[Piece]; player.render(x, n);
             float slope = float(to - from) / FramesPerStep;
             for (int i = 0; i < n; ++i) { float y = x[i] * in * gainOf(from + int32_t(slope * float(frame + i + 1))); x[i] = std::clamp(y, -1.f, 1.f); }
@@ -110,7 +110,7 @@ private:
     static void leave(Patch* p) { p->users.fetch_sub(1, std::memory_order_release); }
     /** 20 ms later, for what all voices share */
     void tick() {
-        if (current_ && current_->mono && active()) { double step = glides_ ? glideRate_ * TickSeconds : 999; place_ = place_ < monoKey_ ? std::min<double>(monoKey_, place_ + step) : std::max<double>(monoKey_, place_ - step); }
+        if (current_ && current_->mono && active()) { double step = glides_ ? glideStep(glideRate_) : 999; place_ = place_ < monoKey_ ? std::min<double>(monoKey_, place_ + step) : std::max<double>(monoKey_, place_ - step); }
         channel_.next(sounding()); if (current_) shared_.next(*current_, channel_);
     }
     int sounding() const { int n = 0; for (auto& v : voices_) n += v.counts(); return n; }
@@ -135,10 +135,10 @@ private:
     void begin(const Later& n) {
         auto& l = *n.layer; int key = n.key, velocity = n.velocity; int sides = l.stereo ? 2 : 1; bool alt = sourceAtStart(l, channel_.values, l.altSource, key, velocity) >= .5, glide = current_->mono && glides_ && n.down;
         channel_.values[src::ChanCount] = float(std::min(1., (sounding() + sides) / 24.)); // the new voices count at once
-        for (int side = 0; side < sides; ++side) if (auto s = current_->start(l, side, key, velocity, alt); s.zone) {
+        for (int side = 0; side < sides; ++side) if (auto s = current_->start(l, side, glide ? int(n.from) : key, velocity, alt); s.zone) {
             auto& v = place(); v.start(current_, l, s, channel_, key, velocity, glide ? n.from : key, ++age_); tell(v, 0, Shown::Starts, v.control.firstLevel(), v.rate); current_->users.fetch_add(1, std::memory_order_relaxed);
-            if (glideRate_ != current_->glideRate) v.control.moveTo(key, 0, glideRate_ * TickSeconds);
-            if (current_->mono && (monoKey_ != key || (glide && place_ != n.from))) v.control.moveTo(monoKey_, n.moved, glides_ ? glideRate_ * TickSeconds : 0, place_); // another key came during the delay
+            if (glideRate_ != current_->glideRate) v.control.moveTo(key, 0, glideStep(glideRate_));
+            if (current_->mono && (monoKey_ != key || (glide && place_ != n.from))) v.control.moveTo(monoKey_, n.moved, glides_ ? glideStep(glideRate_) : 0, place_); // another key came during the delay
             for (auto p : { VoiceControl::SostenutoPedal, VoiceControl::FreezePedal }) if (n.held & p) v.control.pedal(p, true);
             if (!n.down) { for (auto p : { std::pair{ VoiceControl::SustainPedal, src::Sustain } }) if (channel_.values[size_t(p.second)] >= .5f) v.control.pedal(p.first, true); v.control.keyUp(n.release); }
         }
@@ -177,7 +177,7 @@ private:
     Voice* leader() { Voice* n = nullptr; for (auto& v : voices_) if (v.counts() && v.patch == current_ && !v.control.released() && (!n || v.age > n->age)) n = &v; return n; }
     bool active() { bool any = leader(); for (auto& w : waiting_) any |= w.layer != nullptr; return any; }
     void follow() { for (auto& v : voices_) if (v.counts() && v.patch == current_) { glideFrom_ = v.control.place(); } if (auto* v = leader()) glideFrom_ = v->control.place(); }
-    void moveAll(int key, int velocity) { monoKey_ = key; for (auto& w : waiting_) if (velocity) w.moved = velocity; for (auto& v : voices_) if (v.counts() && v.patch == current_ && !v.control.released()) { v.key = key; v.control.moveTo(key, velocity, glides_ ? glideRate_ * TickSeconds : 0); } }
+    void moveAll(int key, int velocity) { monoKey_ = key; for (auto& w : waiting_) if (velocity) w.moved = velocity; for (auto& v : voices_) if (v.counts() && v.patch == current_ && !v.control.released()) { v.key = key; v.control.moveTo(key, velocity, glides_ ? glideStep(glideRate_) : 0); } }
     void remove(int key) { int n = 0; for (int i = 0; i < keys_; ++i) if (held_[size_t(i)] != key) held_[size_t(n++)] = uint8_t(held_[size_t(i)]); keys_ = n; }
     void monoOn(int key, int velocity) {
         bool overlaps = keys_ > 0, sounds = active();

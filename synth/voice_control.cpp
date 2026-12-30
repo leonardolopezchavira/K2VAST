@@ -18,7 +18,7 @@ double fadeUnits(double x) {
 float key128(double key) { return float(std::clamp(key, 0., 127.) / 128); }
 }
 void VoiceControl::start(const Patch& p, const Layer& l, const Start& s, const SourceValues& channel, int key, int velocity, double glideFrom, uint32_t seed) {
-    *this = {}; shared_ = p.shares; bend_ = p.bend; glideStep_ = p.glideRate * TickSeconds; random_.state = uint16_t(seed >> 8 | 1); layer_ = &l; start_ = s; note_ = key; target_ = key; glide_ = glideFrom; velocity_ = velocity; auto& v = values_; auto set = [&](int source, double x) { v[size_t(source)] = float(x); };
+    *this = {}; shared_ = p.shares; bend_ = p.bend; glideStep_ = glideStep(p.glideRate); random_.state = uint16_t(seed >> 8 | 1); patch_ = &p; layer_ = &l; start_ = s; note_ = key; target_ = key; glide_ = glideFrom; velocity_ = velocity; auto& v = values_; auto set = [&](int source, double x) { v[size_t(source)] = float(x); };
     std::copy(channel.begin(), channel.end(), v.begin()); for (int i = src::NoteState; i <= src::ReleaseState; ++i) v[size_t(i)] = 0;
     set(src::NoteState, 1); set(src::KeyState, 1); set(src::AttackState, 1); set(src::PlayRate, 1);
     if (s.own) env_[0].start(*s.own); else env_[0].start(*s.natural); env_[1].start(l.env2, true); env_[2].start(l.env3, true);
@@ -53,8 +53,11 @@ EnvelopeSpeeds VoiceControl::speeds() const {
     EnvelopeSpeeds s; for (size_t i = 0; i < 3; ++i) { auto& x = layer_->speed[i]; s[i] = x.adjust * std::pow(x.key, (glide_ - 60) / 64) * std::pow(x.velocity, velocity_ / 127.) * std::pow(x.depth, values_[size_t(x.source)]); }
     return s;
 }
+/** where the portamento is one tick later */
+double VoiceControl::glided() const { return glide_ < target_ ? std::min(target_, glide_ + glideStep_) : std::max(target_, glide_ - glideStep_); }
+void VoiceControl::follow(double at) { moved_ |= patch_->follow(*layer_, start_, at, velocity_); }
 void VoiceControl::tick(const Channel& c) {
-    ++ticks_; if (glide_ != target_) glide_ = glide_ < target_ ? std::min(target_, glide_ + glideStep_) : std::max(target_, glide_ - glideStep_);
+    ++ticks_; glide_ = glided();
     auto set = [&](int source, double x) { values_[size_t(source)] = float(x); };
     set(src::KeyState, key_); set(src::PPress, c.keyPressure(note_)); set(src::BiPPress, 2 * c.keyPressure(note_) - 1);
     set(src::RandV1, random_.next()); set(src::RandV2, (1 + random_.next()) / 10); set(src::PlayRate, std::min(1., rateNow_ / 65536.));
@@ -89,8 +92,11 @@ VoiceControl::Step VoiceControl::next(const Channel& c) {
         if (let_ && !fallen_ && (!l.throughAttack || env_[0].attacked()) && (!l.untilDecay || env_[0].decays())) { fallen_ = true; since_ = 0; for (auto& e : env_) e.release(); }
         else if (!let_ && fallen_) { fallen_ = false; since_ = -1; for (auto& e : env_) e.hold(); }
         bool ends = fallen_ && (since_ > 0 || !start_.own ? env_[0].ends(speeds_) : !start_.own->releases()); if (ends || (!frozen_ && env_[0].fadesOut(speeds_))) { ended_ = 0; return { CodeOff, rateNow_, false }; }
-        was_ = now_; rateWas_ = rateNow_; tick(c); read(c.values); rateNow_ = pitch(); return { level, (rateWas_ + rateNow_) >> 1, false };
+        was_ = now_; rateWas_ = rateNow_; tick(c); follow(glide_); read(c.values); rateNow_ = pitch(); if (!moved_) return { level, (rateWas_ + rateNow_) >> 1, false };
+        moved_ = false; return { level, rateNow_, false, &start_.range };
     }
+    // A portamento plays the sample of each key that it reaches. The level is that of the new sample one step before the sample
+    follow(glided());
     // The new level is found last. What comes after it, the modulators, the crossfade and the bend, belongs to the next tick
     read(c.values); if (step_ > 1) now_ = code(env_[0].level()); fade_ = values_[size_t(layer_->fade)]; wheel_ = values_[src::PWheel];
     return { (was_ + now_) >> 1, rateNow_, false };
