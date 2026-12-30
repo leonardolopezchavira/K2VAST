@@ -126,14 +126,22 @@ private:
     /** With portamento, the layers and the samples are those of the key where the pitch starts */
     void trigger(int key, int velocity, bool keyUp) {
         int place = current_->mono && glides_ && !keyUp ? int(glideFrom_) : key;
-        int count = 0; // the K2000 gives new voices to its chips every 2 ms, and has one or two layers ready each time. So layers with almost the same sound do not begin together
+        int count = 0; int64_t begins = std::max(now_, free_); // the processor of the K2000 needs about 1 ms for each layer, and a little more for each key
         for (auto& l : current_->layers) {
             if (l.atKeyUp != keyUp || !hears(l, place, velocity)) continue;
             double x = sourceAtStart(l, channel_.values, l.delaySource, key, velocity), seconds = l.minDelay + (l.maxDelay - l.minDelay) * x;
-            bool down = !keyUp || (current_->mono && keys_); double from = keyUp ? key : glideFrom_; Later n{ &l, key, velocity, std::lround(seconds * 48000), down, from, 0, keyUp ? velocity : 64 }; int k = count++; if (seconds < .0005) begin(n, (k + 1) / 2 * 96 + (k > 0 && k % 2 == 0 ? 3 : 0));
+            bool down = !keyUp || (current_->mono && keys_); double from = keyUp ? key : glideFrom_; Later n{ &l, key, velocity, std::lround(seconds * 48000), down, from, 0, keyUp ? velocity : 64 }; ++count; if (seconds < .0005) begin(n, slot(begins + (count - 1) * 47));
             else if (down || stays(n)) for (auto& w : waiting_) if (!w.layer) { w = n; break; }
             if (l.opaque) break;
         }
+        if (count) free_ = begins + count * 65 - 10;
+    }
+    /** how many frames a voice waits that is ready at this time. The K2000 gives new voices to its chips every 2 ms, one or two of them.
+        So layers with almost the same sound do not begin together, and the keys of a chord begin one after the other */
+    int slot(int64_t ready) {
+        if (ready > slot_ + 96 || slot_ < 0) { slot_ = slot_ < 0 || slot_ + 96 <= now_ ? ready : slot_ + (ready - slot_ + 95) / 96 * 96; inSlot_ = 0; }
+        else if (ready > slot_ || inSlot_ == 2) { slot_ += 96; inSlot_ = 0; }
+        return int(slot_ - now_) + (inSlot_++ ? 3 : 0);
     }
     /** wait: frames until the sound begins */
     void begin(const Later& n, int wait = 0) {
@@ -233,7 +241,7 @@ private:
         }
     }
 
-    const SampleRom rom_; const Objects builtIn_; const std::function<void(const Shown&)> watch_; int64_t now_ = 0; std::mutex loading_; std::vector<std::shared_ptr<Patch>> patches_; // all that still can play
+    const SampleRom rom_; const Objects builtIn_; const std::function<void(const Shown&)> watch_; int64_t now_ = 0, free_ = 0, slot_ = -1; int inSlot_ = 0; std::mutex loading_; std::vector<std::shared_ptr<Patch>> patches_; // all that still can play
     std::atomic<Patch*> next_{ nullptr }; Patch* current_ = nullptr; std::array<Voice, Slots> voices_; uint64_t age_ = 0; Highpass highpass_; EffectPath effect_; std::array<std::array<float, Resampler::Channels - 2>, EffectPath::Delay> later_{}; uint64_t late_ = 0;
     Channel channel_; SharedControl shared_; int frame_ = 0; std::array<Later, Waiting> waiting_{}; std::array<uint8_t, 128> held_{}; int keys_ = 0, monoKey_ = 60; std::array<double, 128> glideRates_{}; double glideFrom_ = 12, place_ = 12, glideRate_ = 0; bool glides_ = false;
     std::unique_ptr<Resampler> resampler_; double rate_ = 48000; std::atomic<float> target_{ Full * .64f }; std::atomic<bool> boosted_{ false }; float volume_ = -1, limit_ = 1, smooth_ = .005f;

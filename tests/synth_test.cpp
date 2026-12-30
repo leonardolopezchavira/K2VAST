@@ -8,6 +8,8 @@
 #include "chip_filter.h"
 #include "objects.h"
 #include "effect_cases.h"
+#include "synth/control.h"
+#include "synth/dsp.h"
 #include "synth/sample_player.h"
 #include "synth/synth.h"
 #include "synth_scenes.h"
@@ -38,6 +40,15 @@ int main() {
       for (auto& w : r.wrong) printf("  %s\n", w.c_str());
       printf("%d programs, %d voices, %d steps; the largest difference is %.3f dB\n", count, r.voices, r.steps, r.worst / 200); same("all programs are there", count, 80); ok("the control values are those of the original", r.wrong.empty()); }
 
+    { // the functions already work before the sample begins: 2PARAM SHAPER makes a constant from silence, so its first value is not 0. After it comes silence at the input, so it stays there
+      synth::DspChain chain; chain.stages = { { { synth::Op::First, 0 }, { synth::Op::EvenOdd, 1 }, { synth::Op::Gain, 2 }, { synth::Op::Gain, 3 } } };
+      int32_t one = synth::levelCode(0) * 4096, even = synth::levelCode(-4000) * 4096; synth::Dsp d; float in[synth::Dsp::Piece] = {}, out[2][synth::Dsp::Piece]; d.start(chain, { even, one, one, one }); d.render(in, out, 8);
+      double x = 24 * synth::gainOf(even) * -.25, loud = synth::gainOf(one), value = 4 * x * (1 - std::abs(x)) * loud * loud; ok("a value inside its range", x > -1 && value < -.1, std::to_string(x) + " " + std::to_string(value)); ok("a shaper begins with its value for silence", std::abs(out[0][0] - value) < .002 && std::abs(out[0][7] - value) < .002); }
+    { // the keys of a chord begin 2 ms after each other
+      using namespace objects; auto p = program(200, 300); Objects b = bank({ sine(400, 440, 1), keys(300, 400) }); std::vector<float> one, two;
+      for (bool both : { false, true }) { Player s; s.load(p, b); s.run(.1); s.midi(0x90, 60, 80); if (both) s.midi(0x90, 67, 80); s.run(.03); (both ? two : one) = s.left; }
+      size_t first = 0, second = 0; while (first < one.size() && std::abs(one[first]) < 1e-5) ++first; while (second < one.size() && std::abs(two[second] - one[second]) < 1e-5) ++second;
+      ok("the notes of a chord begin one after the other", second > first + 80 && second < first + 110, std::to_string(first) + " " + std::to_string(second)); }
     { // the DSP functions: each third of an octave is as loud as in the original, within the range of a few notes, because an oscillator goes on from the last one
       std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_functions.txt"); auto list = cases::functions(); size_t count = 0; double most = 0; int wrong = 0;
       for (std::string line; std::getline(file, line); ++count) {
