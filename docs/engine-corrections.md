@@ -87,6 +87,17 @@ These are in `synth`, which the other projects do not have. The present engine i
 - **LF oscillator with a range past its scale** (program 60, Industry Set, layer 25): the range stays at 1000 Hz. The present engine already did this, and a recording of a K2000 agrees with it.
 - **Layers of one note** begin in steps of about 2 ms, not all together. This changes how two layers with almost the same pitch beat.
 
+## Found while the effects were measured (step 5)
+
+No correction was needed. The present engine runs the original effects unit, and the new engine (`synth/effects.cpp`) does the same as that unit. Keep these facts for the other projects:
+
+- **Times:** a delay, a pre-delay or a decay time is 9/8 of the time on the display. A delay of 500 ms gives echoes every 562.5 ms. The K2000 has the same echoes in the recordings of programs 88 and 118.
+- **EQ and Dry as the source of a chorus, a flange or a delay:** the unit does the opposite of what the display of the K2000 says. K2VAST shows the names as the K2000 does. This was not checked with a K2000.
+- **Wet/dry mix:** 50% is not two times half of the volume. Both sides are 3 dB down there, and from 44% down the dry sound is at its full volume.
+- **Parameters A and B:** a source moves a value through its whole range. The delay feedback has one more step, which holds the sound for ever, as `RepeatHold` does. In "EQ, Flange, Delay" the flange delay goes up to 60 ms, although the display ends at 10 ms.
+- **Bypass** as parameter A or B changes nothing that can be heard.
+- **Not taken over:** if the next program has the same effect, the original unit keeps the values that A and B moved before. The new engine begins with the values of the effect. The new engine is also silent sooner: the old effect goes away in 120 ms, and the new one begins without a rest of the old sound.
+
 ## Open questions about the present engine
 
 Nothing was changed for these.

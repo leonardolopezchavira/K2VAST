@@ -45,7 +45,7 @@ Both synths played the same notes with 1,495 programs and 753 setups of five ROM
 
 ## Stage 2, the new engine
 
-Steps 1 to 4 of 8, the preparation, the first sound, the control part and the voice sound, are done. K2VAST still plays with the original system. The new engine is only for tests: it plays programs with all their layers, controllers and DSP functions, but without effects, and says what it leaves out.
+Steps 1 to 5 of 8, the preparation, the first sound, the control part, the voice sound and the effects, are done. K2VAST still plays with the original system. The new engine is only for tests: it plays programs with all their layers, controllers, DSP functions and effects, and says what it leaves out. It does not play setups yet.
 
 - **Sound of step 2:** `synth/` plays samples from the ROMs and your own ones in the four playback modes, with keymaps, loops, alternate start, stereo, the amplitude envelope and the envelope that is stored with each sample. Old notes ring out when you load another sound.
 - **Same control values:** `tests/original_test` plays 146 notes with both engines: piano, organ, 40 notes of factory keymaps, and 80 programs with random settings. Pitch, output and playback mode are the same, and each level is within 0.2 dB (at the soft start of an attack; elsewhere 0.1 dB) every 10 ms. Some envelope segments are 20 ms longer in the original system, from the way it rounds; the new engine takes the time that the program has.
@@ -56,13 +56,16 @@ Steps 1 to 4 of 8, the preparation, the first sound, the control part and the vo
 - **Portamento across samples:** a glide plays the sample of each key range on its way, as the manual says (page 6-23). The original system tells the sample chip to do this at a step of the glide, and the new engine follows it. The present engine ignored this order while a note sounded, so the pitch was wrong. A recording of Leonardo's K2000 (program 40, OS 3.87) has every note in tune, so the present engine follows the order now too: with it, the same notes are within about 1 dB of the K2000 in almost every third of an octave.
 - **DSP functions of step 4:** all 31 algorithms and all DSP functions, written from the manual and from measurements with test signals. Each function in each algorithm that allows it, at a low, a middle and a high setting (2229 checks), is within 0.5 dB of the original system in each third of an octave. An oscillator goes on from the last note, so two notes of the original system are not the same either; there, the new engine is within the range of several notes.
 - **Factory sounds with DSP functions:** of 620 layers of setup ROM 6.0, 87% are within 0.5 dB in each third of an octave. Of the 199 programs with all their layers together, 70% are, and for all but four the level is within 0.5 dB (the largest difference is 1.5 dB). In most of the others, the sound depends on the start time of each layer, on random sources or on the phase of an oscillator.
+- **Effects of step 5:** all 27 types, the wet/dry mix with its control source, and the parameters A and B. They were made from measurements: test signals went into the original effects unit, and the delays, gains and filters came out of its answers. Its firmware was not read. The reverbs have the same echoes as the original, not a new design.
+- **Same effects:** with noise as the input, each value of each type at its lowest and its highest setting (716 settings, with the movement of the chorus off) is within 0.15 dB of the original unit in each third of an octave from 63 Hz to 12.5 kHz, while the noise plays and after it. In a program, all effects of setup ROM 6.0 are within 1 dB. A chorus or a flange moves freely, so there the new engine is within the range of several notes. Loud sounds that overload the loop of a delay are only nearly the same.
+- **Checked with recordings of a K2000:** programs 118 (long reverb) and 88 (chorus, delay and room). The new engine is as close to them as the original system.
 - **Layers, pedals and mono mode:** 231 short pieces, one or more for each function, are the same. Of 320 random phrases, 313 are the same.
 - **Checked with a real K2000 (OS 3.87):** portamento and the filter between the words of a sample now follow recordings of one, in both engines. All corrections, with patches for K2000 Reborn and KurzFiler, are in the [log of corrections](engine-corrections.md).
 - **Layers of one note** do not begin at the same time in the original system, but in steps of about 2 ms, as its processor gets them ready. The new engine does the same with fixed steps. This is heard when two layers have almost the same pitch.
 - **Two combinations are left out:** `NOISE+` in block 3 together with `! AMP` in block 4 (two layers of the program Gremlin Group), and algorithm 19 without one of its two functions (no factory program). The original system makes an odd sound there; for the first one, a recording of a K2000 confirms it. The new engine reports them, so such a program must stay on the original system.
 - **Known differences:** the FUN equation `warp4(a,b)` is not there, so a program that uses it must stay on the original system. In mono mode without legato, a note that comes during the delay of a layer can start that layer in a different way. The time at which a shared (Globals) LFO, ASR or FUN starts can differ. In the first 40 ms of a note, a crossfade from the note's own sources can differ.
-- **Load:** with 24 voices, the new engine needs 1 to 5% of a core of the test computer (2.1 GHz Xeon), and the original system 12 to 26% for the same notes.
-- **Tests without ROMs:** `tests/synth_test` compares the new engine with stored values of the original system, for programs with a sound that the test makes: 80 programs for the first sound, 60 for the control sources, 291 short pieces for layers, pedals and mono mode, and 203 settings of the DSP functions. It also makes sure that the audio thread takes no memory.
+- **Load:** with 24 voices, the new engine needs 1 to 5% of a core of the test computer (2.1 GHz Xeon), and the original system 12 to 26% for the same notes. The effect adds less than 1%.
+- **Tests without ROMs:** `tests/synth_test` compares the new engine with stored values of the original system, for programs with a sound that the test makes: 80 programs for the first sound, 60 for the control sources, 291 short pieces for layers, pedals and mono mode, 203 settings of the DSP functions and 166 of the effects. It also makes sure that the audio thread takes no memory.
 
 - **Factory sounds from the files:** `core/setup_rom` reads the programs, setups, keymaps, samples and effects of a setup ROM without starting the original system. For all five versions they are byte for byte the same as the ones that the running system shows. The library now gets them in this way, in less than a second for all versions instead of more than a minute.
 - **Recorder:** `player/chip_log` gives every value that the original system writes to the sound chips and the effects unit, with its time. `tools/chip_log.cpp` writes it to a file.
@@ -75,7 +78,7 @@ Steps 1 to 4 of 8, the preparation, the first sound, the control part and the vo
 
 - An Apple developer signature.
 - A Windows version.
-- Stage 2, the new engine: steps 5 to 8.
+- Stage 2, the new engine: steps 6 to 8.
 
 ## Limits
 
