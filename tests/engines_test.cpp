@@ -20,5 +20,10 @@ int main() {
       for (uint32_t n : { 0u, 1u }) { uint32_t at = n * 32; chip.write(at, 0x200); chip.write(at + 4, 0x200); chip.write(at + 6, 3999); chip.write(at + 8, 0x200); chip.write(at + 0x12, 0x8000); }
       chip.write(0x36, 0); chip.write(0x16, 0x21); chip.sample(v); ok("both sides of a stereo layer", v[0] > 0 && v[1] == v[0] && v[2] == 0); chip.write(0x36, 0); chip.sample(v); ok("each side stops by itself", v[0] > 0 && v[1] == 0);
       chip.write(0x16, 0); chip.write(0x16, 0x01); chip.sample(v); ok("a mono layer starts one voice", v[0] > 0 && v[1] == 0); }
+    { // a portamento reaches another sample: the voice goes on in it at once, with its rate, and the other voices stay as they are
+      std::vector<int16_t> ram(4000, 8000); std::fill(ram.begin() + 2000, ram.end(), int16_t(-4000)); k2::Calvin chip({}, ram.data(), ram.size()); int32_t v[k2::Calvin::kVoices], w = 0; auto run = [&](int n) { for (int i = 0; i < n; ++i) chip.sample(v); };
+      auto place = [&](uint32_t at, uint16_t loop, uint16_t end, uint16_t start) { chip.write(at + 8, 0x200); chip.write(at + 10, loop); chip.write(at + 4, 0x200); chip.write(at + 6, end); chip.write(at, 0x200); chip.write(at + 2, start); };
+      for (uint32_t at : { 0u, 32u }) { place(at, 100, 1900, 0); chip.write(at + 0x12, 0x8000); chip.write(at + 0x16, 1); } run(200); w = v[0]; ok("the first sample", w > 0 && v[1] == w);
+      place(0, 2100, 3900, 2100); chip.write(0x12, 0x4000); run(40); ok("the second sample", v[0] < 0 && std::abs(v[0] + w / 2) < w / 100 && v[1] == w); run(5000); ok("it stays in its loop", v[0] < 0 && v[1] == w); }
     printf("%d failures\n", failures); return failures != 0;
 }

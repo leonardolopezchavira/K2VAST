@@ -56,11 +56,19 @@ void Calvin::write(uint32_t offset, uint16_t value) {
     words_[offset >> 1] = value;
     if (offset >= kVoices * 32) return;
     Voice& v = voices_[offset >> 5];
-    if ((offset & 31) == 0x12) {  // 1.15; glides while the voice runs. The chip's own way there is not known
+    if ((offset & 31) == 0x02) {
+        // While a voice runs, its portamento can reach another sample. The OS then writes the loop point, the end and, last, the
+        // start, and the rate for the new sample. The voice goes on there at once: a recording of a K2000 has every note in tune.
+        if (v.running && v.mode != 3) {
+            begin(v, &words_[offset >> 5 << 4]);
+            v.moved = true;
+        }
+    } else if ((offset & 31) == 0x12) {  // 1.15; glides while the voice runs. The chip's own way there is not known
         v.from = v.rate;
         v.to = int64_t(value) << 17;
         v.step = 0;
-        if (!v.running) {
+        if (!v.running || v.moved) {  // the old rate belongs to the old sample
+            v.moved = false;
             v.rate = v.to;
             v.step = kRamp;
         }
@@ -102,7 +110,7 @@ void Calvin::begin(Voice& v, const uint16_t* reg) {
         v.sounding = true;
     }
     v.position = uint64_t(v.start) << 32;
-    v.looped = false;
+    v.looped = v.moved = false;
     if (v.mode == 3) draw(v);
 }
 

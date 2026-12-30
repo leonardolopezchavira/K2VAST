@@ -3,6 +3,7 @@
 ## Not released yet
 
 - Stereo samples play on both sides. Until now, only the left side was there.
+- Portamento is in tune. A glide that reached another key range of the keymap played a wrong extra note, for example in the lead sounds. Checked with a recording of a real K2000.
 
 ## 0.2.0
 
