@@ -51,7 +51,7 @@ void Envelope::go(int point, double to, double ticks, int kind) {
     if (straight_ && std::min(1., speed_ / ticks) * std::abs(to - level_) >= .99998) speed_ = ticks;
     else if (ticks < .99) speed_ = std::max(speed_, ticks);
     else if (speed_ >= ticks) extra_ = speed_ - ticks + (straight_ || (kind < 4 && to - level_ <= 1200) ? speed_ : 0);
-    else if (speed_ == 1 && (straight_ || to - level_ <= 1200) && oneTickLonger(int(ticks + .5))) extra_ = 1;
+    else if (speed_ == 1 && (straight_ || to - level_ <= 1200) && (oneTickLonger(int(ticks + .5)) || (to == level_ && 65536 % int(ticks + .5) == 0))) extra_ = 1; // without a way to go, also those of 2, 4, 8 ... ticks
 }
 double Envelope::before(int part) const { return part ? part_[size_t(part - 1)].level : begin_; }
 bool Envelope::attacked() const { return !own_ || released_ || !own_->points[0].ticks || (!first_ && (point_ > 0 || holds_ || over(tick_))); }

@@ -58,7 +58,7 @@ VoiceControl::Codes VoiceControl::codes(double envelope) const {
         auto& c = l.controls[k]; auto& p = c.page; double v = c.law == Law::None ? 0 : c.law == Law::Volume ? unitsOf(p, start_, glide_, velocity_) + moves(p.moves, values_) : value(p), f = c.first >= 0 ? value(l.controls[size_t(c.first)].page) : 0, w = std::clamp(turnOf(f), PairLow, PairHigh);
         switch (c.law) {
             case Law::None: break;
-            case Law::Volume: v += (l.gates ? 0 : envelope) + sideUnits(k == 3 ? start_.pan : start_.pan2) + faded; if (l.panned) v += fadeUnits((k == 3 ? 10000 - place : 10000 + place) / 20000, 19200); out[k] = levelCode(v); break;
+            case Law::Volume: v += (l.gates ? 0 : envelope) + sideUnits(k == 3 ? start_.pan : start_.pan2) + faded; if (l.panned) { double x = (k == 3 ? 10000 - place : 10000 + place) / 20000; v += x < 1 ? fadeUnits(x, 19200) : -1e5; } out[k] = levelCode(v); break;
             case Law::Level: out[k] = levelCode(v); break;
             case Law::Pole: if (l.gates && k == 2) v += envelope;
                 out[k] = codeOf(std::clamp(pole(std::tan(std::min(.5 * turnOf(v + f), 1.5))), .0030632, 1.751)); break;

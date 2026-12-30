@@ -121,7 +121,7 @@ private:
     /** true if a voice of this layer also starts, or goes on, when the key is up before its time */
     bool stays(const Later& w) const { auto& l = *w.layer; return w.held || (l.obeysSustain && channel_.values[src::Sustain] >= .5f) || l.throughAttack || l.untilDecay || l.ignoresRelease; }
     bool hears(const Layer& l, int place, int velocity) const { return l.plays(place, velocity) && enabled(l); }
-    bool enabled(const Layer& l) const { double x = 127 * channel_.values[size_t(l.enable)]; bool in = x >= l.enableMin - .01 && x <= l.enableMax + .01; return in != l.enableReverse; }
+    bool enabled(const Layer& l) const { int x = std::clamp(int(std::floor(128 * channel_.values[size_t(l.enable)] + .01)), -128, 127); bool in = x >= l.enableMin && x <= l.enableMax; return in != l.enableReverse; }
     /** With portamento, the layers and the samples are those of the key where the pitch starts */
     void trigger(int key, int velocity, bool keyUp) {
         int place = current_->mono && glides_ && !keyUp ? int(glideFrom_) : key;

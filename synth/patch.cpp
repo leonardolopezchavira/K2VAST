@@ -109,11 +109,16 @@ struct Maker {
         }
         return s;
     }
+    /** Some factory programs have numbers past the end of a scale. The K2000 goes on in the same steps, except for a width, which stays at 5 octaves */
+    static double numberOf(const prog::Scale& s, int raw) {
+        if (auto x = s.num(raw)) return *x; if (s.max <= s.min) return 0; if (raw > s.max && &s == &prog::scale("octWidth")) return *s.num(s.max);
+        int end = raw > s.max ? s.max : s.min, next = raw > s.max ? end - 1 : end + 1; double x = *s.num(end); return x + (x - *s.num(next)) * std::abs(raw - end);
+    }
     /** an input page. scale: from what the page shows to the unit of its law */
     static Layer::Page page(const Program& p, int n, int block, const std::string& name) {
         Layer::Page to; auto fields = prog::inputFields(block, name); double by = name == "PWM" || name == "POS" || name == "XFD" ? 100 : name == "WID" || name == "AMT" ? 1000 : name == "FRQ" || name == "SEP" || name == "PCH" ? 1 : 200; bool slow = name == "LF";
         auto raw = [&](const char* id) { for (auto& f : fields) if (f.id == id) return prog::get(p, n, f); return 0; };
-        auto shown = [&](const char* id) { for (auto& f : fields) if (f.id == id) return f.scale.empty() ? double(prog::get(p, n, f)) : prog::scale(f.scale).num(prog::get(p, n, f)).value_or(0); return 0.; };
+        auto shown = [&](const char* id) { for (auto& f : fields) if (f.id == id) return f.scale.empty() ? double(prog::get(p, n, f)) : numberOf(prog::scale(f.scale), prog::get(p, n, f)); return 0.; };
         auto value = [&](const char* id) { double x = shown(id); return slow ? 1200 * std::log2(std::max(x, .001)) : x * by; };
         if (name == "FRQ" || name == "PCH") to.adjust = 100 * raw("coarse") + raw("fine"); else if (name == "SEP") to.adjust = shown("coarse") + raw("fine"); else if (slow) to.adjust = value("coarse") + value("fine"); else to.adjust = value("adjust");
         to.key = value("keyTrack") / (slow ? 12 : 1); to.velocity = value("velTrack"); to.falls = by == 200 && !slow && name != "RES"; to.both = slow || name == "PCH" || name == "PWM" || name == "POS" || name == "XFD";
@@ -204,9 +209,10 @@ const Key& Patch::entry(const Layer& l, int side, double key, int velocity) cons
 Start Patch::start(const Layer& l, int side, int key, int velocity, bool atAlt) const {
     Start s; s.side = side; int fromKey = int(std::floor((key - 60) / 16.)), other = int(std::floor((60 - key) / 16.));
     auto turned = [&](const Layer::Output& o) { return std::clamp(o.pan[side] + (o.panMode == 2 ? fromKey : o.panMode == 3 ? other : 0), -7, 7); }; s.pan = turned(l.out); s.pan2 = turned(l.second);
-    if (!l.sampled) { if (!side) { s.zone = &nothing; s.own = l.natural ? &gate : &l.envelope; } return s; }
-    if (!l.keys[side] || (side && !l.stereo)) return s;
-    auto& k = entry(l, side, key, velocity); if (k.zone[side] < 0) return s;
+    if (side && (!l.stereo || !l.sampled)) return s;
+    // A key without a sample has a voice too: a function can make the sound
+    auto* found = l.sampled && l.keys[side] ? &entry(l, side, key, velocity) : nullptr; if (!found || found->zone[side] < 0) { s.zone = &nothing; s.own = l.natural ? &gate : &l.envelope; return s; }
+    auto& k = *found;
     auto& z = zones[size_t(k.zone[side])]; atAlt = atAlt != z.startsAtAlt; bool ahead = l.playback == Playback::Normal || l.playback == Playback::Noise, alt = atAlt && z.alt != z.start && ahead;
     s.zone = &z; auto& r = s.range; r.data = z.data; r.size = z.size; r.mode = l.playback; r.start = atAlt ? z.alt : z.start; r.end = z.end; r.loop = z.loop;
     if (l.playback == Playback::Reverse) { r.loop = r.start; r.start = z.end; } else if (l.playback == Playback::BothWays) r.loop = r.start;
@@ -220,7 +226,7 @@ Start Patch::start(const Layer& l, int side, int key, int velocity, bool atAlt) 
 // The new sample goes on in its loop, or at its end if it plays backward, also if its header has no loop. The volume in the header
 // counts only for the sample at the start of the note. The envelope, the playback mode and the pan stay
 bool Patch::follow(const Layer& l, Start& s, double key, int velocity) const {
-    if (!l.sampled) return false;
+    if (!l.sampled || !l.keys[s.side]) return false;
     auto& k = entry(l, s.side, key, velocity); auto* z = k.zone[s.side] < 0 ? &nothing : &zones[size_t(k.zone[s.side])]; if (z == s.zone) return false;
     s.zone = z; s.tuning = k.tuning; s.volume = 100 * k.volume; auto& r = s.range; if (r.mode == Playback::Noise) return true;
     r.data = z->data; r.size = z->size; r.loop = z->back; r.end = z->end; r.start = r.mode == Playback::Reverse ? r.end : r.loop; return true;
