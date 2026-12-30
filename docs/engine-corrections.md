@@ -88,10 +88,13 @@ These are in `synth`, which the other projects do not have. The present engine i
 
 ## Open questions about the present engine
 
-Two sounds of the present engine are strange, and no recording of a K2000 shows if they are right. Nothing was changed.
+Nothing was changed for these.
 
-- `NOISE+` in block 3 together with `! AMP` in block 4 gives a whistle in place of noise (program 194, Gremlin Group, layers 15 and 16; keys D#1 to A#1).
-- Algorithm 19 without a function in block 1 or 2. No factory program has it.
+- `NOISE+` in block 3 together with `! AMP` in block 4 gives a whistle in place of noise (program 194, Gremlin Group, layers 15 and 16). A recording of a K2000 with OS 3.87 (effect on) shows that the whistle is real:
+  - **Keys G1 to A#1:** the present engine agrees, within about 3 dB in the thirds of an octave from 1 to 16 kHz.
+  - **Keys D#1 to F#1:** the K2000 plays a rough tone that moves around 2.75 kHz. The present engine plays a clean, steady tone at 2526 Hz. The cause is not known.
+  - **New engine:** it makes plain noise there, which is wrong. It reports the combination until it can make the whistle.
+- Algorithm 19 without a function in block 1 or 2 makes a strange sound. No factory program has it, and it was not checked with a K2000.
 
 ## Changes that are not corrections
 
