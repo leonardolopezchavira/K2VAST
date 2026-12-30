@@ -1,6 +1,6 @@
 // Compares the new engine (synth/) with the original system: the control values, and the sound. It needs your own ROM files.
 // original_test <folder of the ROMs> <cache folder> [part of parts] [--write folder]
-// With --functions, it compares only the DSP functions whose name has this text in it ("," is in all); with --controls, everything else.
+// With --functions, it compares only the DSP functions whose name has this text in it ("," is in all); with --effects, only the effects; with --controls, everything else.
 // With --write, it stores what the original does with the programs and the short pieces that have a sound of the test, for synth_test.
 #include <complex>
 #include <fstream>
@@ -9,6 +9,7 @@
 #include "player/host.h"
 #include "synth/synth.h"
 #include "bands.h"
+#include "effect_cases.h"
 #include "synth_scenes.h"
 #include "test.h"
 using namespace kv; using player::ChipWrite;
@@ -70,12 +71,19 @@ Difference difference(const Take& original, const Take& mine, size_t n) {
 }
 int main(int c, char** v) {
     if (c < 3) { printf("original_test <folder of the ROMs> <cache folder> [part of parts] [--write folder]\n"); return 2; }
-    int part = 0, parts = 1; std::string write, only; bool controlsOnly = false; for (int i = 3; i < c; ++i) if (std::string(v[i]) == "--write" && i + 1 < c) write = v[++i]; else if (std::string(v[i]) == "--functions" && i + 1 < c) only = v[++i]; else if (std::string(v[i]) == "--controls") controlsOnly = true; else if (i + 2 < c && std::string(v[i + 1]) == "of") { part = std::stoi(v[i]) - 1; parts = std::stoi(v[i + 2]); i += 2; }
+    int part = 0, parts = 1; std::string write, only; bool controlsOnly = false, effectsOnly = false; for (int i = 3; i < c; ++i) if (std::string(v[i]) == "--write" && i + 1 < c) write = v[++i]; else if (std::string(v[i]) == "--functions" && i + 1 < c) only = v[++i]; else if (std::string(v[i]) == "--controls") controlsOnly = true; else if (std::string(v[i]) == "--effects") effectsOnly = true; else if (i + 2 < c && std::string(v[i + 1]) == "of") { part = std::stoi(v[i]) - 1; parts = std::stoi(v[i + 2]); i += 2; }
     auto roms = player::findRoms(v[1]); auto versions = roms.versions(); if (std::count(versions.begin(), versions.end(), "3.87C-6.0")) roms.use("3.87C-6.0");
     auto cache = std::filesystem::path(v[2]) / ("factory-" + roms.version() + ".nv"); Bytes memory; if (std::filesystem::exists(cache)) memory = library::readFileBytes(cache); else { memory = player::factoryMemory(roms); std::filesystem::create_directories(v[2]); library::writeFileBytes(cache, memory); }
     auto factory = player::setupObjects(roms); auto rom = synth::sampleRom(roms.files()); auto original = player::makeK2000Engine(roms, memory), mine = synth::makeSynth(roms.files(), factory);
     std::vector<ChipWrite> log; auto record = [&](const ChipWrite& w) { log.push_back(w); }; player::recordChips(*original, record); for (auto* e : { original.get(), mine.get() }) { e->prepare(Rate); e->setVolume(1, 1); }
 
+    if (effectsOnly || !write.empty()) {
+        std::ofstream to; if (!write.empty()) to.open(write + "/synth_effects.txt"); player::recordChips(*original, {}); auto list = effects::cases(); effects::Score score; auto fresh = synth::makeSynth(); fresh->prepare(Rate); fresh->setVolume(1, 1);
+        for (size_t i = 0; i < list.size(); ++i) if (int(i) % parts == part) { // the original needs time until nothing is left of the effect before
+            auto a = effects::perform(*original, list[i], 1.4), b = effects::perform(*fresh, list[i], .4); effects::compare(score, list[i], a, b); if (to.is_open()) { for (double x : a) to << std::lround(x * 10) << ' '; to << '\n'; } }
+        printf("%d effects; at most %.2f dB in a third of an octave, except %d of %d with a chorus or a flange\n", score.count, score.most, score.movingWrong, score.moving); ok("the effects are those of the original", !score.wrong && score.movingWrong * 10 <= score.moving);
+        if (effectsOnly) return failures != 0; player::recordChips(*original, record);
+    }
     std::vector<cases::Case> all; auto simple = [&](const std::string& name, int keymap, const Objects& bank) { cases::Case x; x.name = name; x.program = objects::program(200, keymap); x.program = prog::set(x.program, prog::Global, prog::field("effect", "wetDry"), 0); x.bank = bank; return x; };
     if (write.empty()) {
         std::mt19937 g(5); auto R = [&](int a, int b) { return int(g() % unsigned(b - a + 1)) + a; };
@@ -111,7 +119,7 @@ int main(int c, char** v) {
         for (size_t i = 0; i < list.size(); ++i) if (int(i) % parts == part) {
             auto& x = list[i]; if (x.name.find(only) == std::string::npos) continue;
             std::unique_ptr<player::SoundEngine> fresh; Take one, two; Difference d;
-            auto take = [&](player::SoundEngine& e) { Take t; midi(e, 0x90, x.key, 100); render(e, x.held, &t); midi(e, 0x80, x.key, 64); render(e, .1, &t); midi(e, 0xb0, 120, 0); return t; };
+            auto take = [&](player::SoundEngine& e) { Take t; midi(e, 0x90, x.key, 100); if (&e != original.get()) render(e, .001, nullptr); /* the delay of its effect: it must not begin after the original */ render(e, x.held, &t); midi(e, 0x80, x.key, 64); render(e, .1, &t); midi(e, 0xb0, 120, 0); return t; };
             for (bool restart : { false, true }) { // the original is slow to start again, so only if something is not the same: an oscillator or a filter begins with what the last note left in the same place
                 if (restart) player::recordChips(*original, [](const ChipWrite&) {});
                 for (auto& t : original->load(x.program, x.bank).problems) printf("%s\n", t.c_str());

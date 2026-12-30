@@ -28,6 +28,9 @@ void Dsp::start(const DspChain& chain, const std::array<int32_t, 4>& codes) {
     std::array<int32_t, 4> phases; for (size_t k = 0; k < 4; ++k) phases[k] = state_[k].phase;
     *this = {}; chain_ = &chain; jump(codes); for (size_t k = 0; k < 4; ++k) { state_[k].phase = phases[k]; if (k && chain.stages[k].op == Op::SyncSlave) state_[k].last = phases[k - 1];
         if (chain.stages[k].op == Op::Noise && !phases[k]) state_[k].phase = 0x2f6e2b1; } // zeros would stay silent if nothing comes in. The K2000 always has something left from before
+    // in the K2000, the functions work one time with the values of the note before its sample begins. A shaper makes a constant from silence,
+    // and gives it out one frame later. So its note begins with a small click, and a filter after it answers to that
+    float none[Piece] = {}, unheard[2][Piece]; render(none, unheard, 1); frame_ = 0;
 }
 void Dsp::render(const float* in, float (*out)[Piece], int frames) {
     float y[5][Piece], c[4][Piece]; std::copy(in, in + frames, y[0]);
@@ -87,7 +90,7 @@ void Dsp::run(int stage, const float* x, const float* other, const float* c, con
             bool high = chain_->stages[size_t(stage)].op == Op::HighpassTwice;
             each([&](int i) { double v = .5 * (other[i] + allpass(other[i], c1[i], s.a)); v = .5 * (v + allpass(v, c1[i], s.b)); return clip(c[i] * clip(high ? x[i] - v : v)); }); break; }
         // a filter with a fixed resonance of 12 dB
-        case Op::Resonant: each([&](int i) { double was = s.a; s.a = std::clamp(s.a + c1[i] * s.b, -4., 4.); s.b = std::clamp(s.b + c1[i] * (other[i] - s.a - .25 * s.b), -4., 4.); return clip(.5 * c[i] * (s.a + was)); }); break;
+        case Op::Resonant: each([&](int i) { double was = s.a; s.a = std::clamp(s.a + std::clamp(c1[i] * s.b, -4., 4.), -4., 4.); s.b = std::clamp(s.b + std::clamp(c1[i] * (other[i] - s.a - .25 * s.b), -4., 4.), -4., 4.); return clip(.5 * c[i] * (s.a + was)); }); break;
         case Op::EvenOdd: each([&](int i) { return later(shape(wrap(24. * clip(double(c[i]) * other[i]) + 24. * clip(c1[i] * (std::min(1., 2. * other[i] * other[i]) - .25))))); }); break;
         case Op::ShapeTwice: each([&](int i) { double v = s.c; s.c = clip(c[i] * .5 * shape(wrap(3 * clip(c1[i] * shape(wrap(4 * std::clamp(double(c1[i]) * other[i], -1., 1.))))))); return later(v); }); break;
         case Op::Stimulate: each([&](int i) { double high = .5 * (other[i] - allpass(other[i], c1[i], s.a)), step = high - s.b; s.b = high; return float(limit(c[i] * step)); }); break;

@@ -7,6 +7,9 @@
 #include "bands.h"
 #include "chip_filter.h"
 #include "objects.h"
+#include "effect_cases.h"
+#include "synth/control.h"
+#include "synth/dsp.h"
 #include "synth/sample_player.h"
 #include "synth/synth.h"
 #include "synth_scenes.h"
@@ -37,6 +40,15 @@ int main() {
       for (auto& w : r.wrong) printf("  %s\n", w.c_str());
       printf("%d programs, %d voices, %d steps; the largest difference is %.3f dB\n", count, r.voices, r.steps, r.worst / 200); same("all programs are there", count, 80); ok("the control values are those of the original", r.wrong.empty()); }
 
+    { // the functions already work before the sample begins: 2PARAM SHAPER makes a constant from silence, so its first value is not 0. After it comes silence at the input, so it stays there
+      synth::DspChain chain; chain.stages = { { { synth::Op::First, 0 }, { synth::Op::EvenOdd, 1 }, { synth::Op::Gain, 2 }, { synth::Op::Gain, 3 } } };
+      int32_t one = synth::levelCode(0) * 4096, even = synth::levelCode(-4000) * 4096; synth::Dsp d; float in[synth::Dsp::Piece] = {}, out[2][synth::Dsp::Piece]; d.start(chain, { even, one, one, one }); d.render(in, out, 8);
+      double x = 24 * synth::gainOf(even) * -.25, loud = synth::gainOf(one), value = 4 * x * (1 - std::abs(x)) * loud * loud; ok("a value inside its range", x > -1 && value < -.1, std::to_string(x) + " " + std::to_string(value)); ok("a shaper begins with its value for silence", std::abs(out[0][0] - value) < .002 && std::abs(out[0][7] - value) < .002); }
+    { // the keys of a chord begin 2 ms after each other
+      using namespace objects; auto p = program(200, 300); Objects b = bank({ sine(400, 440, 1), keys(300, 400) }); std::vector<float> one, two;
+      for (bool both : { false, true }) { Player s; s.load(p, b); s.run(.1); s.midi(0x90, 60, 80); if (both) s.midi(0x90, 67, 80); s.run(.03); (both ? two : one) = s.left; }
+      size_t first = 0, second = 0; while (first < one.size() && std::abs(one[first]) < 1e-5) ++first; while (second < one.size() && std::abs(two[second] - one[second]) < 1e-5) ++second;
+      ok("the notes of a chord begin one after the other", second > first + 80 && second < first + 110, std::to_string(first) + " " + std::to_string(second)); }
     { // the DSP functions: each third of an octave is as loud as in the original, within the range of a few notes, because an oscillator goes on from the last one
       std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_functions.txt"); auto list = cases::functions(); size_t count = 0; double most = 0; int wrong = 0;
       for (std::string line; std::getline(file, line); ++count) {
@@ -59,6 +71,11 @@ int main() {
       std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_scenes.txt"); scenes::Mine mine; size_t count = 0; auto list = scenes::chosen(); int wrong = 0;
       for (std::string line; std::getline(file, line) && count < list.size(); ++count) { std::istringstream in(line); auto original = scenes::tracks(in); if (auto why = scenes::compare(list[count], original, mine.play(list[count])); !why.empty()) { ++wrong; printf("  %s: %s\n", list[count].name.c_str(), why.c_str()); } }
       printf("%zu short pieces\n", count); same("all pieces are there", count, list.size()); same("layers, pedals and mono mode are those of the original", wrong, 0); }
+
+    { // the effects
+      std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_effects.txt"); auto list = effects::cases(); effects::Score score; size_t count = 0; auto engine = synth::makeSynth(); engine->prepare(48000); engine->setVolume(1, 1);
+      for (std::string line; std::getline(file, line) && count < list.size(); ++count) { std::istringstream in(line); std::vector<double> original; for (double x; in >> x;) original.push_back(x / 10); effects::compare(score, list[count], original, effects::perform(*engine, list[count], .4)); }
+      printf("%zu effects; at most %.2f dB in a third of an octave, except %d of %d with a chorus or a flange\n", count, score.most, score.movingWrong, score.moving); same("all of them are there", count, list.size()); ok("the effects are those of the original", !score.wrong && score.movingWrong * 10 <= score.moving); }
 
     auto a440 = objects::sine(200, 440, 2), a880 = objects::sine(201, 880, 2); auto keys = objects::keys(200, 200), other = objects::keys(201, 201); auto bank = objects::bank({ a440, a880, keys, other }); auto one = objects::program(200, 200), two = objects::program(201, 201);
     for (auto* p : { &one, &two }) *p = prog::set(*p, prog::Global, prog::field("effect", "wetDry"), 0);
@@ -89,6 +106,17 @@ int main() {
         synth::SamplePlayer p; int64_t n = int64_t(w.size()); p.start({ w.data(), n, 0, 0, n - 1, synth::Playback::Normal }, chip_filter::Rate, 1); std::vector<float> x(20000);
         for (size_t i = 0; i < x.size(); i += 40) p.render(&x[i], 40);
         return x; });
+    { // the effect while it sounds: the mix, parameter A, and another program
+      auto moved = [](int type, int number, int x) { synth::EffectValues e; e.type = type; if (!synth::moveValue(e, number, x)) return -1; return *std::max_element(e.v.begin(), e.v.end()); };
+      same("a delay feedback of 100%", moved(4, 17, 117), 10); same("and one that holds the sound", moved(4, 81, 100), 11); same("a flange delay", moved(3, 33, 127), 10); same("a longer one", moved(21, 33, 127), 60); same("not in this type", moved(4, 33, 127), -1);
+      same("0% wet", synth::wetVolume(0) * 1000 + synth::dryVolume(0), 127); same("50% wet", synth::wetVolume(50) * 1000 + synth::dryVolume(50), 121121); same("100% wet", synth::wetVolume(100) * 1000 + synth::dryVolume(100), 127000);
+      auto list = effects::cases(); Player p; for (auto& x : list) if (x.name.find("parameter") != std::string::npos) {
+          auto q = prog::set(prog::set(prog::set(x.program, prog::Global, prog::field("fxmodA", "fxSrc1"), 1), prog::Global, prog::field("effect", "wetSrc"), 1), prog::Global, prog::field("effect", "wetDepth"), -60); auto b = x.bank; b[q->hash] = q; p.e->load(q, b);
+          p.midi(0x90, 60, 100); for (int w = 0; w < 6; ++w) { p.midi(0xb0, 1, w * 25); p.run(.03); } p.midi(0x80, 60, 64); }
+      ok("a normal level with an effect", std::all_of(p.left.begin(), p.left.end(), [](float x) { return std::abs(x) < 8; }));
+      auto echo = effect::setType(effect::newEffect(prog::effectHash(50), "Echo", 4), 4); for (auto& f : effect::fields(4)) echo = effect::set(echo, f, f.label == "Delay feedback" || f.label == "Dry level" ? 0 : f.label == "Delay time" ? *effect::parse(*echo, f, "200") : effect::maximum(f));
+      auto delayed = prog::set(prog::set(one, prog::Global, prog::field("effect", "effect"), 50), prog::Global, prog::field("effect", "wetDry"), 100); auto b = bank; b[echo->hash] = echo; Player d; d.load(delayed, b); d.midi(0x90, 60, 100);
+      d.run(.2); double early = level(d.left); d.run(.05); double late = level(d.left); ok("an echo after 225 ms", early < late * .01, std::to_string(early / late)); d.load(delayed, b); d.run(.2); ok("the same effect goes on", level(d.left) > late * .5); }
     { // what is not there yet
       Player p; auto q = objects::program(200, 300); auto r = p.e->load(q, objects::bank({ q })); ok("a keymap that is not there", !r.problems.empty()); p.midi(0x90, 60, 100); p.run(.1); ok("gives silence", level(p.left) == 0); }
     same("the audio thread asks for no memory", asked.load(), 0);

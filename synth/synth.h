@@ -1,5 +1,5 @@
 // The new K2VAST engine (stage 2). It plays K2000 objects without the original operating system and uses nothing from engine/.
-// Now it plays programs with all their layers, controls and DSP functions, without the effect. Everything inside it runs at 48000 Hz.
+// Now it plays programs with all their layers, controls, DSP functions and the effect. Everything inside it runs at 48000 Hz.
 #pragma once
 #include <functional>
 #include <map>
