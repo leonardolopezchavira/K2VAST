@@ -18,25 +18,26 @@ constexpr float SampleLevel = .5f;             // a sample goes into the DSP 6 d
 constexpr float Full = .25f;                   // the main output with the volume at its highest; the same as with the original system
 
 struct Voice {
-    Patch* patch = nullptr; const Layer* layer = nullptr; SamplePlayer player; VoiceControl control; int key = 0, pair = 0, fade = -1; uint64_t age = 0;
-    int frame = FramesPerStep, rate = 0; int32_t from = 0, to = 0; float in = 0, side[2] = {};
+    Patch* patch = nullptr; const Layer* layer = nullptr; SamplePlayer player; VoiceControl control; int key = 0, fade = -1; uint64_t age = 0;
+    int frame = FramesPerStep, rate = 0; Dsp dsp; struct Out { int pair = 0; float side[2] = {}; } outs[2];
+    static std::array<int32_t, 4> fine(const VoiceControl::Codes& c) { return { c[0] * 4096, c[1] * 4096, c[2] * 4096, c[3] * 4096 }; }
     bool counts() const { return patch && fade < 0; }
 
     void start(Patch* p, const Layer& l, const Start& s, const Channel& c, int k, int velocity, double glideFrom, uint64_t a) {
-        *this = {}; patch = p; layer = &l; key = k; age = a; pair = l.pair; uint32_t seed = uint32_t(a) * 0x9E3779B9u; control.start(*p, l, s, c.values, k, velocity, glideFrom, seed); rate = control.firstRate(); player.start(s.range, rate, seed);
+        { auto old = dsp; *this = {}; dsp = old; } patch = p; layer = &l; key = k; age = a; uint32_t seed = uint32_t(a) * 0x9E3779B9u; control.start(*p, l, s, c.values, k, velocity, glideFrom, seed); rate = control.firstRate(); player.start(s.range, rate, seed);
         // the other side of the pan goes down by 6 dB for each step, and this side a little up
-        int turn = std::abs(s.pan);
-        in = SampleLevel / float(1 << l.pad); float g = std::exp2(float(4 - l.gain)), far = g / float(1 << turn); side[0] = s.pan <= 0 ? g : far; side[1] = s.pan <= 0 ? far : g; from = to = control.firstLevel() * 4096;
+        for (int i : { 0, 1 }) { auto& o = i ? l.second : l.out; int pan = i ? s.pan2 : s.pan; float g = std::exp2(float(4 - o.gain)), far = g / float(1 << std::abs(pan)); outs[i] = { o.pair, { pan <= 0 ? g : far, pan <= 0 ? far : g } }; }
+        dsp.start(l.chain, fine(control.first()));
     }
     /** false: the voice is free again */
     template <class Tell> bool render(float (*out)[Resampler::Channels], int frames, const Channel& c, Tell&& tell) {
         for (int done = 0; done < frames;) {
-            if (frame == FramesPerStep) { auto s = control.next(c); if (s.stop) return false; if (fade < 0) tell(done, s.level, s.rate); from = to; to = s.level * 4096; frame = 0; if (s.range) player.change(*s.range, rate = s.rate); else if (s.rate != rate) player.glide(rate = s.rate); }
+            if (frame == FramesPerStep) { auto s = control.next(c); if (s.stop) return false; if (fade < 0) tell(done, s.level(), s.rate); dsp.go(fine(s.codes)); frame = 0; if (s.range) player.change(*s.range, rate = s.rate); else if (s.rate != rate) player.glide(rate = s.rate); }
             int n = std::min({ frames - done, FramesPerStep - frame, Piece }); float x[Piece]; player.render(x, n);
-            float slope = float(to - from) / FramesPerStep;
-            for (int i = 0; i < n; ++i) { float y = x[i] * in * gainOf(from + int32_t(slope * float(frame + i + 1))); x[i] = std::clamp(y, -1.f, 1.f); }
-            if (fade >= 0) for (int i = 0; i < n; ++i) { x[i] *= float(fade) / FadeFrames; if (fade) --fade; }
-            for (int i = 0; i < n; ++i) { out[done + i][2 * pair] += x[i] * side[0]; out[done + i][2 * pair + 1] += x[i] * side[1]; }
+            for (int i = 0; i < n; ++i) x[i] *= SampleLevel;
+            float y[2][Piece]; dsp.render(x, y, n);
+            if (fade >= 0) for (int i = 0; i < n; ++i) { float g = float(fade) / FadeFrames; for (auto& o : y) o[i] *= g; if (fade) --fade; }
+            for (int k = 0; k < (layer->chain.two ? 2 : 1); ++k) { auto& o = outs[k]; for (int i = 0; i < n; ++i) { out[done + i][2 * o.pair] += y[k][i] * o.side[0]; out[done + i][2 * o.pair + 1] += y[k][i] * o.side[1]; } }
             frame += n; done += n; if (!fade) return false;
         }
         return true;

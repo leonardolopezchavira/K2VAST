@@ -50,7 +50,7 @@ void Envelope::go(int point, double to, double ticks, int kind) {
     // The K2000 adds up steps, and its rounding makes some segments one tick longer. A step of 1 or more goes to the end at once
     if (straight_ && std::min(1., speed_ / ticks) * std::abs(to - level_) >= .99998) speed_ = ticks;
     else if (ticks < .99) speed_ = std::max(speed_, ticks);
-    else if (speed_ >= ticks) extra_ = speed_ - ticks + (straight_ ? speed_ : 0);
+    else if (speed_ >= ticks) extra_ = speed_ - ticks + (straight_ || (kind < 4 && to - level_ <= 1200) ? speed_ : 0);
     else if (speed_ == 1 && (straight_ || to - level_ <= 1200) && oneTickLonger(int(ticks + .5))) extra_ = 1;
 }
 double Envelope::before(int part) const { return part ? part_[size_t(part - 1)].level : begin_; }

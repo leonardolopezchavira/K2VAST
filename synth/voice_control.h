@@ -10,9 +10,12 @@ public:
     void start(const Patch&, const Layer&, const Start&, const SourceValues& channel, int key, int velocity, double glideFrom, uint32_t seed);
     /** the next values, for the 10 ms that start now. The step after stop is silent */
     /** range: another sample goes on from here, at once with this rate */
-    struct Step { int level, rate; bool stop; const Range* range = nullptr; };
+    /** codes: the control numbers of the four DSP stages, as levelCode() has them; the last one is the level of the voice */
+    using Codes = std::array<int, 4>;
+    struct Step { Codes codes; int rate; bool stop; const Range* range = nullptr; int level() const { return codes[3]; } };
     Step next(const Channel&);
-    int firstLevel() const { return was_; }
+    const Codes& first() const { return was_; }
+    int firstLevel() const { return was_[3]; }
     int firstRate() const { return rateWas_; }
 
     void keyUp(int velocity);
@@ -38,12 +41,14 @@ private:
     void publish();
     double glided() const;
     void follow(double at);
-    int code(double envelope) const;
+    Codes codes(double envelope) const;
     int pitch() const;
+    Codes ending() const;
+    bool late(size_t stage) const { return layer_->gates ? stage == 2 : layer_->controls[stage].law == Layer::Law::Volume; }
     EnvelopeSpeeds speeds() const;
     const Patch* patch_ = nullptr; const Layer* layer_ = nullptr; Start start_;
-    SourceValues values_{}; Mods mods_; Envelope env_[3]; double wheel_ = 0, fade_ = 0; EnvelopeSpeeds speeds_{ 1, 1, 1 };
-    Random random_; double glide_ = 60, target_ = 60, glideStep_ = 1000, bend_ = 0; mutable double bent_ = 0; int note_ = 60, velocity_ = 0, was_ = 0, now_ = 0, rateWas_ = 0, rateNow_ = 0, step_ = 0, ticks_ = 0, since_ = -1, ended_ = -1, held_ = 0;
+    SourceValues values_{}; Mods mods_; Envelope env_[3]; Codes was_{}, now_{}, early_{}; double wheel_ = 0, fade_ = 0; EnvelopeSpeeds speeds_{ 1, 1, 1 };
+    Random random_; double glide_ = 60, target_ = 60, glideStep_ = 1000, bend_ = 0; mutable double bent_ = 0; int note_ = 60, velocity_ = 0, rateWas_ = 0, rateNow_ = 0, step_ = 0, ticks_ = 0, since_ = -1, ended_ = -1, held_ = 0;
     bool key_ = true, let_ = false, fallen_ = false, frozen_ = false, shared_ = false, moved_ = false;
 };
 /** what all voices share when Globals is on: ASR2, LFO2, FUN2 and FUN4 run on all the time, and their values belong to the channel */
