@@ -75,6 +75,28 @@ The patches were not yet tried in a build of the K2000 Reborn app or of `k2.wasm
 - **K2000 Reborn** has no silent load, so its effects unit never stands still.
 - **Evidence:** found by comparing K2VAST with K2000 Reborn, `tests/reborn`.
 
+## Corrections of the new engine only
+
+These are in `synth`, which the other projects do not have. The present engine is right in all of them, because the original K2000 system does this work there. Found in step 4 by comparing all factory layers with the original system, pull request 6.
+
+- **Fine Hz of an oscillator (PCH page):** it was missing. The original uses half of the value, at most 19 cents.
+- **Enable of a layer by a key number:** key 60 was outside a range that starts at 60.
+- **A key without a sample:** the layer plays when one of its functions makes a sound, such as SINE.
+- **Very short and flat envelope segments:** some of them are one step of 20 ms longer.
+- **AMPENV as a control source:** 0 only while a natural envelope is at its full level.
+- **LF oscillator with a range past its scale** (program 60, Industry Set, layer 25): the range stays at 1000 Hz. The present engine already did this, and a recording of a K2000 agrees with it.
+- **Layers of one note** begin in steps of about 2 ms, not all together. This changes how two layers with almost the same pitch beat.
+
+## Open questions about the present engine
+
+Nothing was changed for these.
+
+- `NOISE+` in block 3 together with `! AMP` in block 4 gives a whistle in place of noise (program 194, Gremlin Group, layers 15 and 16). A recording of a K2000 with OS 3.87 (effect on) shows that the whistle is real:
+  - **Keys G1 to A#1:** the present engine agrees, within about 3 dB in the thirds of an octave from 1 to 16 kHz.
+  - **Keys D#1 to F#1:** the K2000 plays a rough tone that moves around 2.75 kHz. The present engine plays a clean, steady tone at 2526 Hz. The cause is not known.
+  - **New engine:** it makes plain noise there, which is wrong. It reports the combination until it can make the whistle.
+- Algorithm 19 without a function in block 1 or 2 makes a strange sound. No factory program has it, and it was not checked with a K2000.
+
 ## Changes that are not corrections
 
 These are also in `engine/src`, but the other projects do not need them for the right sound:

@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <new>
+#include "bands.h"
 #include "chip_filter.h"
 #include "objects.h"
 #include "synth/sample_player.h"
@@ -35,6 +36,20 @@ int main() {
       for (std::string line; std::getline(file, line); ++count) { std::istringstream in(line); auto original = cases::voices(in); auto c = cases::random(count); std::vector<std::string> problems; auto patch = synth::makePatch(*c.program, c.bank, {}, rom, problems); if (!patch) { r.wrong.push_back("no sound"); continue; } cases::compare(*patch, c, original, r); }
       for (auto& w : r.wrong) printf("  %s\n", w.c_str());
       printf("%d programs, %d voices, %d steps; the largest difference is %.3f dB\n", count, r.voices, r.steps, r.worst / 200); same("all programs are there", count, 80); ok("the control values are those of the original", r.wrong.empty()); }
+
+    { // the DSP functions: each third of an octave is as loud as in the original, within the range of a few notes, because an oscillator goes on from the last one
+      std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_functions.txt"); auto list = cases::functions(); size_t count = 0; double most = 0; int wrong = 0;
+      for (std::string line; std::getline(file, line); ++count) {
+          std::istringstream in(line); size_t i = 0; int louder = 0; in >> i >> louder; if (i >= list.size()) { ++wrong; continue; }
+          std::vector<double> low, high, from, to; for (int a = 0, b = 0; in >> a >> b;) { from.push_back(.1 * a); to.push_back(.1 * (a + b)); }
+          auto& x = list[i]; Player p; p.e->load(x.program, x.bank); double worst = 99;
+          for (int n = 0; n < 24 && worst > .5; ++n) {
+              p.midi(0x90, x.key, 100); p.run(x.held); auto b = bands::ofBoth(louder ? p.right : p.left, louder ? p.left : p.right, 0, size_t(x.held * 48000) - 2400); p.midi(0xb0, 120, 0); p.run(.25 + .0373 * (n * 7 % 9)); if (!n) low = high = b;
+              worst = b.size() == from.size() ? 0 : 99; for (size_t k = 0; k < std::min(b.size(), from.size()); ++k) { low[k] = std::min(low[k], b[k]); high[k] = std::max(high[k], b[k]); worst = std::max({ worst, low[k] - to[k], from[k] - high[k] }); }
+          }
+          most = std::max(most, worst); if (worst > .6) { ++wrong; printf("  %s: %.2f dB\n", x.name.c_str(), worst); }
+      }
+      printf("%zu DSP functions and settings; at most %.2f dB in a third of an octave\n", count, most); ok("the functions are there", count > 150); same("the DSP functions are those of the original", wrong, 0); }
 
     { // programs with all kinds of sources
       std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_controls.txt"); int count = 0, differs = 0; auto rom = synth::sampleRom({});

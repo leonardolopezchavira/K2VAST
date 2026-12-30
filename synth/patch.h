@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include "control.h"
+#include "algorithms.h"
 #include "core/krz.h"
 
 namespace kv::synth {
@@ -33,22 +34,28 @@ using KeyTable = std::array<std::array<Key, 128>, 8>;                       // 8
 struct Layer {
     int loKey = 0, hiKey = 127, transpose = 0, timbre = 0, keymapKeyTrack = 100, keymapVelTrack = 0; Playback playback = Playback::Normal; bool stereo = false;
     int coarse = 0, fine = 0, keyTrack = 0, velTrack = 0; double fineHz = 0;          // semitones, cents, cents for a key, cents, Hz
-    double adjust = 0, levelKeyTrack = 0, levelVelTrack = 0;                          // units
-    int pad = 0, gain = 4, pair = 0, pan[2] = {}, panMode = 0;
+    /** where the sound goes. second: the own output of stage 3, in the algorithms that have two */
+    struct Output { int pair = 0, pan[2] = {}, panMode = 0, gain = 4; }; Output out, second;
     bool natural = false; EnvelopeSettings envelope; std::shared_ptr<const KeyTable> keys[2];
 
     int loVel = 0, hiVel = 7, enable = 0, enableMin = 0, enableMax = 127; bool enableReverse = false, atKeyUp = false, opaque = false; int delaySource = 0; double minDelay = 0, maxDelay = 0; // seconds
     bool obeysSustain = true, obeysSostenuto = true, obeysFreeze = true, ignoresRelease = false, throughAttack = false, untilDecay = false; int trigLevel[2] = {}; bool trigReverse[2] = {};
     ModSettings mods; EnvelopeSettings env2, env3; int altSource = 0;
     /** a parameter: source 1 with its depth, and source 2, whose depth goes from min to max with another source */
-    struct Moves { int source = 0, second = 0, control = 0; double depth = 0, min = 0, max = 0; bool any() const { return (source && depth != 0) || (second && (min != 0 || max != 0)); } } pitch, level; // cents and units
+    struct Moves { int source = 0, second = 0, control = 0; double depth = 0, min = 0, max = 0; bool any() const { return (source && depth != 0) || (second && (min != 0 || max != 0)); } } pitch; // cents
+    /** an input page of a DSP function. The unit of the numbers depends on the page: cents, units (200 are 1 dB), 1/100 of a percent, or 1/1000 of what the page shows */
+    struct Page { double hz = 0 /* on top of a pitch */, adjust = 0, key = 0 /* for each key */, velocity = 0; int keyStart = 0; bool startsAtKey = false, falls = false /* a positive velocity tracking takes away for soft notes */, both = false /* it adds for loud ones too */; Moves moves; };
+    /** what makes the control number of a stage out of its page, and for some of them the page of the frequency */
+    enum class Law : uint8_t { None, Volume /* of the voice, with its envelope */, Level, Pole, Pair, Resonance, Width, Resonant, Amount, Percent, Pitch, Slow, Fade };
+    struct Control { Law law = Law::None; Page page; int8_t first = -1; /* the stage whose page has the frequency */ }; std::array<Control, 4> controls; DspChain chain; bool sampled = true, gates = false; /* LPGATE: the envelope moves the frequency, and not the level */
+    Page position; bool panned = false; // PANNER and BAL AMP: stage 3 and stage 4 get the same level, and the position takes away from one of them
     struct Speed { double adjust = 1, key = 1, velocity = 1, depth = 1; int source = 0; } speed[3]; // of the envelopes: attack, decay, release
     int fade = 0; bool fadeReverse = false; enum { Always, Never, KeyDown } bend = Always;
     bool hasKey(int key) const { return key >= loKey && key <= hiKey; }
     bool plays(int key, int velocity) const { return key >= loKey && key <= hiKey && velocity >> 4 >= loVel && velocity >> 4 <= hiVel; }
 };
 /** what a voice does with a key. zone is nullptr if nothing sounds. It has one of the two envelopes. rings: until its end, also when the key is up */
-struct Start { const Zone* zone = nullptr; Range range; int side = 0, tuning = 0; double volume = 0; const EnvelopeSettings* own = nullptr; const NaturalEnvelope* natural = nullptr; int pan = 0; bool rings = false; };
+struct Start { const Zone* zone = nullptr; Range range; int side = 0, tuning = 0; double volume = 0; const EnvelopeSettings* own = nullptr; const NaturalEnvelope* natural = nullptr; int pan = 0; bool rings = false; int pan2 = 0; /* of the second output */ };
 
 struct Patch {
     std::vector<Layer> layers; std::vector<Zone> zones; std::vector<std::shared_ptr<const Words>> words; int64_t sampleBytes = 0;
@@ -65,7 +72,9 @@ private:
 inline double glideStep(double rate) { double n = std::round(rate * TickSeconds * 256); return (n < 235 ? n : n - 1) / 256; }
 /** the pitch and the level of a voice, without its sources. The key can be between two keys, for a portamento */
 int centsOf(const Layer&, const Start&, double key, int velocity);
-double unitsOf(const Layer&, const Start&, double key, int velocity);
+double unitsOf(const Layer::Page&, const Start&, double key, int velocity);
+/** the value of a page, without its sources */
+double valueOf(const Layer::Page&, double key, int velocity);
 /** The setup ROM's own objects are builtIn. problems: what the user must know, such as a sample that is not there or a part of
     the program that this engine does not have yet. nullptr if nothing can play */
 std::shared_ptr<Patch> makePatch(const Program&, const Objects& bank, const Objects& builtIn, const SampleRom& rom, std::vector<std::string>& problems);

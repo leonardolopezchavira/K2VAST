@@ -39,7 +39,6 @@ SampleRom sampleRom(const std::map<std::string, Bytes>& files) {
 
 // ---------------------------------------------------------------- the program
 namespace {
-constexpr int None = 62, Amp = 1; // functions
 constexpr int Warp4 = 38;
 NaturalEnvelope natural(const Bytes& tail, int at) {
     NaturalEnvelope e; bool held = false;
@@ -110,23 +109,62 @@ struct Maker {
         }
         return s;
     }
+    /** Some factory programs have numbers past the end of a scale. The K2000 goes on in the same steps, except for a width, which stays at 5 octaves, and the range of a slow oscillator, which stays at 1000 Hz */
+    static double numberOf(const prog::Scale& s, int raw) {
+        if (auto x = s.num(raw)) return *x; if (s.max <= s.min) return 0; if (raw > s.max && (&s == &prog::scale("octWidth") || &s == &prog::scale("hzRange"))) return *s.num(s.max);
+        int end = raw > s.max ? s.max : s.min, next = raw > s.max ? end - 1 : end + 1; double x = *s.num(end); return x + (x - *s.num(next)) * std::abs(raw - end);
+    }
+    /** an input page. scale: from what the page shows to the unit of its law */
+    static Layer::Page page(const Program& p, int n, int block, const std::string& name) {
+        Layer::Page to; auto fields = prog::inputFields(block, name); double by = name == "PWM" || name == "POS" || name == "XFD" ? 100 : name == "WID" || name == "AMT" ? 1000 : name == "FRQ" || name == "SEP" || name == "PCH" ? 1 : 200; bool slow = name == "LF";
+        auto raw = [&](const char* id) { for (auto& f : fields) if (f.id == id) return prog::get(p, n, f); return 0; };
+        auto shown = [&](const char* id) { for (auto& f : fields) if (f.id == id) return f.scale.empty() ? double(prog::get(p, n, f)) : numberOf(prog::scale(f.scale), prog::get(p, n, f)); return 0.; };
+        auto value = [&](const char* id) { double x = shown(id); return slow ? 1200 * std::log2(std::max(x, .001)) : x * by; };
+        if (name == "FRQ" || name == "PCH") to.adjust = 100 * raw("coarse") + raw("fine"); else if (name == "SEP") to.adjust = shown("coarse") + raw("fine"); else if (slow) to.adjust = value("coarse") + value("fine"); else to.adjust = value("adjust");
+        if (name == "PWM") to.adjust = by * int8_t(raw("adjust")); // three factory layers have more than 127, which the K2000 reads as less than 0
+        to.key = value("keyTrack") / (slow ? 12 : 1); to.velocity = value("velTrack"); to.falls = by == 200 && !slow && name != "RES"; to.both = slow || name == "PCH" || name == "PWM" || name == "POS" || name == "XFD";
+        if (slow) to.key = std::round(to.key); // whole cents, as the K2000 has it
+        if (name == "PCH") to.hz = raw("fineHz") / 10.;
+        for (auto& f : fields) if (f.id == "keyStart") { to.startsAtKey = true; to.keyStart = prog::get(p, n, f); }
+        to.moves = { raw("src1"), raw("src2"), raw("depthCtl"), value("depth"), value("minDepth"), value("maxDepth") };
+        if (name == "XFD") for (double* x : { &to.key, &to.velocity, &to.moves.depth, &to.moves.min, &to.moves.max }) *x *= 2;
+        return to;
+    }
+    /** the functions of a layer: what they do to the signal, and what sets their control numbers */
+    void functions(const Program& p, int n, int algorithm, Layer& l) {
+        std::array<int, 5> codes{}; using Law = Layer::Law; auto& c = l.controls; c[3].law = Law::Volume; c[3].page = page(p, n, 4, "AMP"); // also if block 4 has no function
+        auto blocks = prog::blocks(p, n); for (auto& b : blocks) codes[size_t(b.block)] = b.code;
+        if (!makeChain(algorithm, codes, l.chain)) say("\"" + p.name + "\" uses a function that the new engine does not have, and plays without it.");
+        if (l.chain.two) c[2].law = Law::Volume;
+        for (auto& b : blocks) for (auto& x : b.pages) {
+            size_t k = size_t(x.block - 1); auto g = page(p, n, x.block, x.page); int pad = 0; for (auto& f : prog::inputFields(x.block, x.page)) if (f.id == "pad") pad = prog::get(p, n, f);
+            bool oscillator = b.code == 66 || b.code == 67 || b.code == 68 || b.code == 72; if (oscillator) k = x.page == "PCH" ? 2 : 1; // the depth comes first there
+            auto& to = c[k]; l.chain.stages[k].pad = uint8_t(pad);
+            if (x.page == "POS") { l.position = g; l.panned = true; continue; }
+            if (x.page == "ODD") g.keyStart = c[k - 1].page.keyStart; // the original takes that of the even harmonics
+            if (b.code == 57 && x.page == "FRQ") l.gates = g.falls = true;
+            if (b.code >= 12 && b.code <= 14) g.falls = false;
+            to.page = g; if (to.law == Law::Volume) continue;
+            to.law = x.page == "FRQ" ? (b.pages.size() > 1 && (b.pages[1].page == "RES" || b.pages[1].page == "WID") ? Law::Pair : b.code == 73 ? Law::Resonant : Law::Pole) : x.page == "RES" ? Law::Resonance : x.page == "WID" ? Law::Width : x.page == "SEP" ? Law::Pole
+                : x.page == "AMT" ? Law::Amount : x.page == "PWM" ? Law::Percent : x.page == "PCH" ? Law::Pitch : x.page == "LF" ? Law::Slow : x.page == "XFD" ? Law::Fade : Law::Level;
+            if (x.page == "RES" || x.page == "WID" || x.page == "SEP") to.first = int8_t(b.block - 1);
+        }
+        if (l.panned) c[2].page = c[3].page;
+    }
     std::optional<Layer> layer(const Program& p, int n) {
         auto get = [&](const char* group, const char* id) { return prog::get(p, n, prog::field(group, id)); };
         auto shown = [&](const char* group, const char* id) { auto& f = prog::field(group, id); int v = prog::get(p, n, f); return f.scale.empty() ? double(v) : prog::scale(f.scale).num(v).value_or(0); };
         auto not_ = [&](const std::string& what) { say("The new engine does not have " + what + " yet, so \"" + p.name + "\" plays without it."); };
         int algorithm = prog::get(p, n, prog::algorithmField());
-        if (!prog::usesKeymap(algorithm)) { not_("sounds without a sample"); return {}; }
-        Layer l; l.loKey = get("range", "loKey"); l.hiKey = get("range", "hiKey");
+        Layer l; l.sampled = prog::usesKeymap(algorithm); l.loKey = get("range", "loKey"); l.hiKey = get("range", "hiKey");
         l.stereo = get("keymap", "stereo"); l.keys[0] = keys(get("keymap", "keymap"), p.name); if (l.stereo) l.keys[1] = keys(get("keymap", "keymap2"), p.name);
         l.transpose = get("keymap", "transpose"); l.timbre = get("keymap", "timbre"); l.keymapKeyTrack = int(shown("keymap", "kmKeyTrack")); l.keymapVelTrack = int(shown("keymap", "kmVelTrack"));
         l.playback = Playback(get("keymap", "playback") & 3); l.altSource = get("keymap", "altSwitch");
         l.coarse = get("pitch", "coarse"); l.fine = get("pitch", "fine"); l.fineHz = get("pitch", "fineHz") / 10.; l.keyTrack = int(shown("pitch", "keyTrack")); l.velTrack = int(shown("pitch", "velTrack"));
 
-        bool amp = false;
-        for (auto& b : prog::blocks(p, n)) { if (b.block == 4 && b.code == Amp) amp = true; else if (b.code != None) not_("the function " + prog::functionName(b.code)); }
-        auto page = prog::inputFields(4, "AMP"); auto value = [&](size_t i) { return amp ? prog::get(p, n, page[i]) : 0; };
-        l.adjust = 200 * value(0); l.levelKeyTrack = 4 * value(1); l.levelVelTrack = 200 * value(2); l.pad = value(9);
-        auto out = prog::outputFields(4); auto o = [&](size_t i) { return prog::get(p, n, out[i]); }; l.pair = o(0) & 3; l.pan[0] = o(1); l.pan[1] = o(2); l.panMode = o(3); l.gain = o(4);
+        functions(p, n, algorithm, l);
+        auto output = [&](int block, Layer::Output& to) { auto f = prog::outputFields(block); auto o = [&](size_t i) { return prog::get(p, n, f[i]); }; to.pair = o(0) & 3; to.pan[0] = o(1); to.pan[1] = o(2); to.panMode = o(3); to.gain = o(4); };
+        output(4, l.out); output(3, l.second);
 
         l.natural = prog::get(p, n, prog::ampModeField()) != 0; l.envelope = envelope(p, n, prog::AMPENV); l.env2 = envelope(p, n, prog::ENV2); l.env3 = envelope(p, n, prog::ENV3); l.mods = mods(p, n);
         size_t k = 0; for (const char* part : { "attack", "decay", "release" }) {
@@ -134,7 +172,6 @@ struct Maker {
             s.adjust = value("Adjust"); s.key = value("Key"); s.velocity = value("Vel"); s.source = int(value("Src")); s.depth = value("Depth"); ++k;
         }
         l.pitch = { get("pitch", "src1"), get("pitch", "src2"), get("pitch", "depthCtl"), shown("pitch", "depth"), shown("pitch", "minDepth"), shown("pitch", "maxDepth") };
-        l.level = { value(3), value(5), value(6), 200. * value(4), 200. * value(7), 200. * value(8) };
         l.fade = get("crossfade", "xfade"); l.fadeReverse = get("crossfade", "xfadeSense");
         l.loVel = get("range", "loVel"); l.hiVel = 7 - get("range", "hiVel"); l.enable = get("enable", "enable"); l.enableReverse = !get("enable", "enableSense"); l.enableMin = get("enable", "enableMin"); l.enableMax = get("enable", "enableMax");
         l.atKeyUp = get("playing", "trigger"); l.opaque = get("playing", "opaque"); l.delaySource = get("playing", "delaySrc"); l.minDelay = shown("playing", "minDelay"); l.maxDelay = shown("playing", "maxDelay"); l.bend = decltype(l.bend)(get("playing", "bendMode"));
@@ -159,6 +196,10 @@ std::shared_ptr<Patch> makePatch(const Program& p, const Objects& bank, const Ob
 
 // ---------------------------------------------------------------- a note
 namespace {
+const Zone nothing;
+const EnvelopeSettings gate; // full level, no times
+/** so many Hz are not the same number of cents at each pitch (0 cents: C4). The K2000 allows up to 19 cents */
+int centsOfHz(double hz, double cents) { return hz == 0 ? 0 : int(std::clamp(1200 * std::log2(std::max(.01, 1 + hz / (523.2511 * std::exp2(cents / 1200)))), -19., 19.)); }
 int byVelocity(int cents, int velocity) { return int(std::floor(cents * (2. * velocity / 127 - 1))); }
 }
 const Key& Patch::entry(const Layer& l, int side, double key, int velocity) const {
@@ -167,8 +208,12 @@ const Key& Patch::entry(const Layer& l, int side, double key, int velocity) cons
     return (*l.keys[side])[size_t(velocity >> 4)][size_t(std::clamp(place - keymap::FirstNote, 0, 127))];
 }
 Start Patch::start(const Layer& l, int side, int key, int velocity, bool atAlt) const {
-    Start s; s.side = side; if (!l.keys[side] || (side && !l.stereo)) return s;
-    auto& k = entry(l, side, key, velocity); if (k.zone[side] < 0) return s;
+    Start s; s.side = side; int fromKey = int(std::floor((key - 60) / 16.)), other = int(std::floor((60 - key) / 16.));
+    auto turned = [&](const Layer::Output& o) { return std::clamp(o.pan[side] + (o.panMode == 2 ? fromKey : o.panMode == 3 ? other : 0), -7, 7); }; s.pan = turned(l.out); s.pan2 = turned(l.second);
+    if (side && (!l.stereo || !l.sampled)) return s;
+    // A key without a sample has a voice too: a function can make the sound
+    auto* found = l.sampled && l.keys[side] ? &entry(l, side, key, velocity) : nullptr; if (!found || found->zone[side] < 0) { s.zone = &nothing; s.own = l.natural ? &gate : &l.envelope; return s; }
+    auto& k = *found;
     auto& z = zones[size_t(k.zone[side])]; atAlt = atAlt != z.startsAtAlt; bool ahead = l.playback == Playback::Normal || l.playback == Playback::Noise, alt = atAlt && z.alt != z.start && ahead;
     s.zone = &z; auto& r = s.range; r.data = z.data; r.size = z.size; r.mode = l.playback; r.start = atAlt ? z.alt : z.start; r.end = z.end; r.loop = z.loop;
     if (l.playback == Playback::Reverse) { r.loop = r.start; r.start = z.end; } else if (l.playback == Playback::BothWays) r.loop = r.start;
@@ -176,26 +221,28 @@ Start Patch::start(const Layer& l, int side, int key, int velocity, bool atAlt) 
     else if (l.playback == Playback::Normal && z.bothWays) r.mode = Playback::BothWays;
     s.tuning = k.tuning; s.volume = 100 * k.volume + (alt && l.natural ? z.altVolume : ahead ? z.volume : 0); // backward, the K2000 leaves the volume of the sample out
     // Backward, the K2000 cannot follow the envelope of the sample either: the sound is there while the key is down
-    static const EnvelopeSettings gate; // full level, no times
     if (!l.natural) s.own = &l.envelope; else if (!ahead) s.own = &gate; else { s.natural = &(alt ? z.altEnvelope : z.envelope); s.rings = z.rings; }
-    int fromKey = int(std::floor((key - 60) / 16.)), other = int(std::floor((60 - key) / 16.));
-    s.pan = std::clamp(l.pan[side] + (l.panMode == 2 ? fromKey : l.panMode == 3 ? other : 0), -7, 7);
     return s;
 }
 // The new sample goes on in its loop, or at its end if it plays backward, also if its header has no loop. The volume in the header
 // counts only for the sample at the start of the note. The envelope, the playback mode and the pan stay
 bool Patch::follow(const Layer& l, Start& s, double key, int velocity) const {
-    static const Zone nothing; auto& k = entry(l, s.side, key, velocity); auto* z = k.zone[s.side] < 0 ? &nothing : &zones[size_t(k.zone[s.side])]; if (z == s.zone) return false;
+    if (!l.sampled || !l.keys[s.side]) return false;
+    auto& k = entry(l, s.side, key, velocity); auto* z = k.zone[s.side] < 0 ? &nothing : &zones[size_t(k.zone[s.side])]; if (z == s.zone) return false;
     s.zone = z; s.tuning = k.tuning; s.volume = 100 * k.volume; auto& r = s.range; if (r.mode == Playback::Noise) return true;
     r.data = z->data; r.size = z->size; r.loop = z->back; r.end = z->end; r.start = r.mode == Playback::Reverse ? r.end : r.loop; return true;
 }
 int centsOf(const Layer& l, const Start& s, double key, int velocity) {
     int cents = 6000 + int(std::floor((l.keymapKeyTrack + l.keyTrack) * (key - 60) + 1e-6)) + byVelocity(l.keymapVelTrack, velocity) + byVelocity(l.velTrack, velocity) + 100 * (l.transpose + l.coarse) + l.fine + s.tuning;
-    // so many Hz are not the same number of cents at each pitch. The K2000 allows up to 19 cents
-    if (l.fineHz != 0) cents += int(std::clamp(1200 * std::log2(std::max(.01, 1 + l.fineHz / (523.2511 * std::exp2((cents - 6000) / 1200.)))), -19., 19.));
-    return cents - s.zone->maxPitch;
+    return cents + centsOfHz(l.fineHz, cents - 6000) - s.zone->maxPitch;
 }
-double unitsOf(const Layer& l, const Start& s, double key, int velocity) { return l.adjust + std::trunc(l.levelVelTrack * (velocity - 127) / 127) + l.levelKeyTrack * (key - 60) + s.volume; }
+double unitsOf(const Layer::Page& p, const Start& s, double key, int velocity) { return p.adjust + std::trunc(p.velocity * (velocity - 127) / 127) + p.key * (key - 60) + s.volume; }
+double valueOf(const Layer::Page& p, double key, int velocity) {
+    // The key tracking begins at a key: above it, or from it to the key that is as far on the other side of C4
+    double keys = key - 60; if (p.startsAtKey) { if (p.keyStart >= 0) keys = std::max(key - p.keyStart, 0.); else if (double from = 120 + p.keyStart; from > 60) keys = std::min(keys, from - 60); else if (from < 60) keys = std::max(keys, from - 60); }
+    double v = p.adjust + p.key * keys + (p.both ? p.velocity * (2. * velocity / 127 - 1) : p.falls ? p.velocity * (velocity / 127. - 1) : p.velocity * velocity / 127);
+    return v + centsOfHz(p.hz, v);
+}
 double sourceAtStart(const Layer& l, const SourceValues& channel, int source, int key, int velocity) {
     double v = velocity / 127.;
     switch (source) {

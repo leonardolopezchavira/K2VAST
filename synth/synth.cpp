@@ -18,25 +18,27 @@ constexpr float SampleLevel = .5f;             // a sample goes into the DSP 6 d
 constexpr float Full = .25f;                   // the main output with the volume at its highest; the same as with the original system
 
 struct Voice {
-    Patch* patch = nullptr; const Layer* layer = nullptr; SamplePlayer player; VoiceControl control; int key = 0, pair = 0, fade = -1; uint64_t age = 0;
-    int frame = FramesPerStep, rate = 0; int32_t from = 0, to = 0; float in = 0, side[2] = {};
+    Patch* patch = nullptr; const Layer* layer = nullptr; SamplePlayer player; VoiceControl control; int key = 0, fade = -1; uint64_t age = 0;
+    int frame = FramesPerStep, rate = 0, wait = 0 /* frames until it begins */; Dsp dsp; struct Out { int pair = 0; float side[2] = {}; } outs[2];
+    static std::array<int32_t, 4> fine(const VoiceControl::Codes& c) { return { c[0] * 4096, c[1] * 4096, c[2] * 4096, c[3] * 4096 }; }
     bool counts() const { return patch && fade < 0; }
 
     void start(Patch* p, const Layer& l, const Start& s, const Channel& c, int k, int velocity, double glideFrom, uint64_t a) {
-        *this = {}; patch = p; layer = &l; key = k; age = a; pair = l.pair; uint32_t seed = uint32_t(a) * 0x9E3779B9u; control.start(*p, l, s, c.values, k, velocity, glideFrom, seed); rate = control.firstRate(); player.start(s.range, rate, seed);
+        { auto old = dsp; *this = {}; dsp = old; } patch = p; layer = &l; key = k; age = a; uint32_t seed = uint32_t(a) * 0x9E3779B9u; control.start(*p, l, s, c.values, k, velocity, glideFrom, seed); rate = control.firstRate(); player.start(s.range, rate, seed);
         // the other side of the pan goes down by 6 dB for each step, and this side a little up
-        int turn = std::abs(s.pan);
-        in = SampleLevel / float(1 << l.pad); float g = std::exp2(float(4 - l.gain)), far = g / float(1 << turn); side[0] = s.pan <= 0 ? g : far; side[1] = s.pan <= 0 ? far : g; from = to = control.firstLevel() * 4096;
+        for (int i : { 0, 1 }) { auto& o = i ? l.second : l.out; int pan = i ? s.pan2 : s.pan; float g = std::exp2(float(4 - o.gain)), far = g / float(1 << std::abs(pan)); outs[i] = { o.pair, { pan <= 0 ? g : far, pan <= 0 ? far : g } }; }
+        dsp.start(l.chain, fine(control.first()));
     }
     /** false: the voice is free again */
     template <class Tell> bool render(float (*out)[Resampler::Channels], int frames, const Channel& c, Tell&& tell) {
-        for (int done = 0; done < frames;) {
-            if (frame == FramesPerStep) { auto s = control.next(c); if (s.stop) return false; if (fade < 0) tell(done, s.level, s.rate); from = to; to = s.level * 4096; frame = 0; if (s.range) player.change(*s.range, rate = s.rate); else if (s.rate != rate) player.glide(rate = s.rate); }
+        int before = std::min(wait, frames); wait -= before; if (before && fade >= 0) return false; // nothing of it was heard yet
+        for (int done = before; done < frames;) {
+            if (frame == FramesPerStep) { auto s = control.next(c); if (s.stop) return false; if (fade < 0) tell(done, s.level(), s.rate); dsp.go(fine(s.codes)); frame = 0; if (s.range) player.change(*s.range, rate = s.rate); else if (s.rate != rate) player.glide(rate = s.rate); }
             int n = std::min({ frames - done, FramesPerStep - frame, Piece }); float x[Piece]; player.render(x, n);
-            float slope = float(to - from) / FramesPerStep;
-            for (int i = 0; i < n; ++i) { float y = x[i] * in * gainOf(from + int32_t(slope * float(frame + i + 1))); x[i] = std::clamp(y, -1.f, 1.f); }
-            if (fade >= 0) for (int i = 0; i < n; ++i) { x[i] *= float(fade) / FadeFrames; if (fade) --fade; }
-            for (int i = 0; i < n; ++i) { out[done + i][2 * pair] += x[i] * side[0]; out[done + i][2 * pair + 1] += x[i] * side[1]; }
+            for (int i = 0; i < n; ++i) x[i] *= SampleLevel;
+            float y[2][Piece]; dsp.render(x, y, n);
+            if (fade >= 0) for (int i = 0; i < n; ++i) { float g = float(fade) / FadeFrames; for (auto& o : y) o[i] *= g; if (fade) --fade; }
+            for (int k = 0; k < (layer->chain.two ? 2 : 1); ++k) { auto& o = outs[k]; for (int i = 0; i < n; ++i) { out[done + i][2 * o.pair] += y[k][i] * o.side[0]; out[done + i][2 * o.pair + 1] += y[k][i] * o.side[1]; } }
             frame += n; done += n; if (!fade) return false;
         }
         return true;
@@ -120,23 +122,25 @@ private:
     /** true if a voice of this layer also starts, or goes on, when the key is up before its time */
     bool stays(const Later& w) const { auto& l = *w.layer; return w.held || (l.obeysSustain && channel_.values[src::Sustain] >= .5f) || l.throughAttack || l.untilDecay || l.ignoresRelease; }
     bool hears(const Layer& l, int place, int velocity) const { return l.plays(place, velocity) && enabled(l); }
-    bool enabled(const Layer& l) const { double x = 127 * channel_.values[size_t(l.enable)]; bool in = x >= l.enableMin - .01 && x <= l.enableMax + .01; return in != l.enableReverse; }
+    bool enabled(const Layer& l) const { int x = std::clamp(int(std::floor(128 * channel_.values[size_t(l.enable)] + .01)), -128, 127); bool in = x >= l.enableMin && x <= l.enableMax; return in != l.enableReverse; }
     /** With portamento, the layers and the samples are those of the key where the pitch starts */
     void trigger(int key, int velocity, bool keyUp) {
         int place = current_->mono && glides_ && !keyUp ? int(glideFrom_) : key;
+        int count = 0; // the K2000 gives new voices to its chips every 2 ms, and has one or two layers ready each time. So layers with almost the same sound do not begin together
         for (auto& l : current_->layers) {
             if (l.atKeyUp != keyUp || !hears(l, place, velocity)) continue;
             double x = sourceAtStart(l, channel_.values, l.delaySource, key, velocity), seconds = l.minDelay + (l.maxDelay - l.minDelay) * x;
-            bool down = !keyUp || (current_->mono && keys_); double from = keyUp ? key : glideFrom_; Later n{ &l, key, velocity, std::lround(seconds * 48000), down, from, 0, keyUp ? velocity : 64 }; if (seconds < .0005) begin(n);
+            bool down = !keyUp || (current_->mono && keys_); double from = keyUp ? key : glideFrom_; Later n{ &l, key, velocity, std::lround(seconds * 48000), down, from, 0, keyUp ? velocity : 64 }; int k = count++; if (seconds < .0005) begin(n, (k + 1) / 2 * 96 + (k > 0 && k % 2 == 0 ? 3 : 0));
             else if (down || stays(n)) for (auto& w : waiting_) if (!w.layer) { w = n; break; }
             if (l.opaque) break;
         }
     }
-    void begin(const Later& n) {
+    /** wait: frames until the sound begins */
+    void begin(const Later& n, int wait = 0) {
         auto& l = *n.layer; int key = n.key, velocity = n.velocity; int sides = l.stereo ? 2 : 1; bool alt = sourceAtStart(l, channel_.values, l.altSource, key, velocity) >= .5, glide = current_->mono && glides_ && n.down;
         channel_.values[src::ChanCount] = float(std::min(1., (sounding() + sides) / 24.)); // the new voices count at once
         for (int side = 0; side < sides; ++side) if (auto s = current_->start(l, side, glide ? int(n.from) : key, velocity, alt); s.zone) {
-            auto& v = place(); v.start(current_, l, s, channel_, key, velocity, glide ? n.from : key, ++age_); tell(v, 0, Shown::Starts, v.control.firstLevel(), v.rate); current_->users.fetch_add(1, std::memory_order_relaxed);
+            auto& v = place(); v.start(current_, l, s, channel_, key, velocity, glide ? n.from : key, ++age_); v.wait = wait; tell(v, 0, Shown::Starts, v.control.firstLevel(), v.rate); current_->users.fetch_add(1, std::memory_order_relaxed);
             if (glideRate_ != current_->glideRate) v.control.moveTo(key, 0, glideStep(glideRate_));
             if (current_->mono && (monoKey_ != key || (glide && place_ != n.from))) v.control.moveTo(monoKey_, n.moved, glides_ ? glideStep(glideRate_) : 0, place_); // another key came during the delay
             for (auto p : { VoiceControl::SostenutoPedal, VoiceControl::FreezePedal }) if (n.held & p) v.control.pedal(p, true);

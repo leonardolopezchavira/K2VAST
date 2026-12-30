@@ -62,6 +62,28 @@ inline Case controlled(int number) {
     for (int i = R(0, 6), ms = 10; i > 0; --i) { ms += 20 * R(1, 12); if (ms < c.held * 1000 - 30) c.events.push_back({ ms, std::array{ 1, 1, 74, 128, 129 }[size_t(R(0, 4))], R(0, 2) ? R(0, 127) : R(0, 1) * 127 }); }
     c.bank.erase(c.program->hash); c.program = p; c.bank[p->hash] = p; return c;
 }
+/** synth_test compares one of so many of them with the numbers in data/synth_functions.txt */
+constexpr size_t FunctionStep = 7;
+/** each function in each algorithm that allows it, with low, middle and high settings. The sound is a saw of 100 Hz, with harmonics in each third of an octave */
+inline std::vector<Case> functions() {
+    std::vector<int16_t> saw; for (int i = 0; i < 44100; ++i) saw.push_back(int16_t((i % 441 - 220) * 100)); auto bank = objects::bank({ audio::build("Saw", { saw }, 44100, {})->withHash(makeHash(200, Sample_)), objects::keys(200, 200) });
+    static const std::map<std::string, std::array<int, 3>> settings{ { "AMP", { -12, 0, 6 } }, { "FRQ", { -12, 24, 60 } }, { "AMT", { 6, 40, 120 } }, { "DRV", { -20, 0, 20 } }, { "EVN", { -20, -10, 0 } }, { "ODD", { 0, -10, -20 } }, { "DEP", { -20, -6, 6 } }, { "WRP", { -100, -40, 0 } },
+        { "PWM", { 10, 50, 85 } }, { "RES", { -20, 12, 40 } }, { "WID", { 20, 70, 110 } }, { "PCH", { -24, 0, 24 } }, { "LF", { 2, 3, 4 } }, { "POS", { -60, 0, 60 } }, { "XFD", { -50, 0, 50 } }, { "SEP", { -12, 0, 12 } } };
+    std::vector<Case> all;
+    for (int a = 1; a <= 31; ++a) {
+        auto plain = prog::setAlgorithm(objects::program(200, 200), 0, a); plain = prog::set(plain, prog::Global, prog::field("effect", "wetDry"), 0); plain = prog::set(plain, 0, prog::ampModeField(), 0);
+        { auto& e = prog::envelope(prog::AMPENV); for (auto& x : e.points) { if (x.level) plain = prog::set(plain, 0, *x.level, 100); plain = prog::set(plain, 0, x.time, 0); } }
+        for (int block = 1; block <= 4; ++block) for (auto& b : prog::blocks(*plain, 0)) if (b.block == block && (b.choices.size() > 1 || block == 1)) for (int code : b.choices) {
+            if (a == 19 && (code == 60 || code == 61)) continue; // without one of its two functions, this algorithm does something else in the original. No factory program does that
+            auto p = prog::setFunction(plain, 0, block, code); if (a == 19 && block < 3) p = prog::setFunction(p, 0, 3 - block, block == 1 ? 68 : 69);
+            for (int s = 0; s < 3; ++s) {
+                Case c; auto q = p; for (auto& y : prog::blocks(*p, 0)) for (auto& page : y.pages) { auto f = prog::inputFields(page.block, page.page); q = prog::set(q, 0, f[0], page.page == "AMP" && page.block == 4 ? -6 : settings.at(page.page)[size_t(y.block == block ? s : 1)]); for (auto& x : f) if (x.id == "velTrack") q = prog::set(q, 0, x, 0); }
+                c.name = "algorithm " + std::to_string(a) + ", " + prog::functionName(code) + " (" + std::to_string(code) + "), " + (s == 0 ? "low" : s == 1 ? "middle" : "high"); c.program = q; c.bank = bank; c.bank[q->hash] = q; c.held = .25; c.after = .02; all.push_back(c);
+            }
+        }
+    }
+    return all;
+}
 /** all sources and envelopes at 0, to have the same start each time: a voice of the original begins with what the voice before it left */
 inline Case rest() { Case c = random(0); auto p = objects::program(200, 200); p = prog::set(p, prog::Global, prog::field("effect", "wetDry"), 0); for (auto& m : prog::modulators(false)) for (auto& f : m.fields) p = prog::set(p, 0, f, 0); c.bank.erase(c.program->hash); c.program = p; c.bank[p->hash] = p; return c; }
 
@@ -80,17 +102,17 @@ inline void compare(const synth::Patch& patch, const Case& c, const Voices& orig
     using namespace synth; auto say = [&](const std::string& t) { r.wrong.push_back(c.name + ", key " + std::to_string(c.key) + ", velocity " + std::to_string(c.velocity) + ": " + t); };
     std::vector<Start> mine; auto& l = patch.layers.at(0); Channel begin; begin.noteOn(c.key, c.velocity); for (int i = 0; i < 60; ++i) begin.next(0);
     SharedControl sharing; sharing.start(patch, begin);
-    for (int s = 0; s < (l.stereo ? 2 : 1); ++s) if (auto x = patch.start(l, s, c.key, c.velocity, sourceAtStart(l, begin.values, l.altSource, c.key, c.velocity) >= .5); x.zone) mine.push_back(x);
+    for (int s = 0; s < (l.stereo ? 2 : 1); ++s) if (auto x = patch.start(l, s, c.key, c.velocity, sourceAtStart(l, begin.values, l.altSource, c.key, c.velocity) >= .5); x.zone && x.zone->size) mine.push_back(x); // a voice without a sample is not in the list of the original's voices
     begin.values[size_t(src::ChanCount)] = float(double(mine.size()) / 24); // the note counts at once
     auto fresh = [&](const Start& s) { VoiceControl v; v.start(patch, l, s, begin.values, c.key, c.velocity, c.key, 1); return v; };
     if (mine.empty() && original.size() == 1 && original[0].length <= 2) return; // for the sample "Silence", the original starts a voice that has no sound
     if (mine.size() != original.size()) { say(std::to_string(mine.size()) + " voices, not " + std::to_string(original.size())); return; }
     for (size_t n = 0; n < mine.size(); ++n) {
         auto& s = mine[n]; auto& v = original[n]; ++r.voices; double loud = LevelMin; for (int x : v.levels) loud = std::max(loud, levelUnits(x)); auto number = [&](const char* what, int got, int want) { if (got != want) say(std::string(what) + " " + std::to_string(got) + ", not " + std::to_string(want)); };
-        number("mode", int(s.range.mode), v.mode); number("output", l.pair << 7 | l.gain << 4 | (s.pan <= 0 ? 8 : 0) | std::abs(s.pan), v.out);
+        number("mode", int(s.range.mode), v.mode); number("output", l.out.pair << 7 | l.out.gain << 4 | (s.pan <= 0 ? 8 : 0) | std::abs(s.pan), v.out);
         if (s.range.mode != Playback::Noise) { number("length", int(s.range.end - s.range.start), v.length); number("loop", int(s.range.end - s.range.loop), v.loop); }
         // the first levels of the original can have what the voice before it left in the ASRs, LFOs, FUNs and envelopes
-        bool old = false; for (int x : { l.fade, l.level.source, l.level.second, l.level.control }) old |= x >= src::Asr1 && x <= src::LoopState;
+        bool old = false; for (int x : { l.fade, l.controls[3].page.moves.source, l.controls[3].page.moves.second, l.controls[3].page.moves.control }) old |= x >= src::Asr1 && x <= src::LoopState;
         // the key goes up between two steps, and the time that the original needs to see it is not the same each time
         double best = 0, least = 1e9; int firstWrong = 0, at = 0, gotRate = 0, wantRate = 0, wantAt = 0, gotAt = 0, longer = 0, seen = 0;
         bool bends = false; for (auto& e : c.events) bends |= e.controller >= 128;
@@ -109,11 +131,11 @@ inline void compare(const synth::Patch& patch, const Case& c, const Voices& orig
                 if (i == v.up + late + 1 - off) channel.noteOff(c.key);
                 comes(channel, common, i);
                 if (v2.beforeTick()) { // some segments of the original are one tick longer. This finds out which
-                    auto far = [&](VoiceControl x) { Channel later = channel; SharedControl shared = common; x.next(later); comes(later, shared, i + 1); auto one = x.next(later); comes(later, shared, i + 2); auto two = x.next(later); return std::max(two.level == CodeOff || levelAt(i + 2) == CodeOff ? 0 : apart(two.level, levelAt(i + 2), loud), 4 * cents(one.rate, i + 1)); };
+                    auto far = [&](VoiceControl x) { Channel later = channel; SharedControl shared = common; x.next(later); comes(later, shared, i + 1); auto one = x.next(later); comes(later, shared, i + 2); auto two = x.next(later); return std::max(two.level() == CodeOff || levelAt(i + 2) == CodeOff ? 0 : apart(two.level(), levelAt(i + 2), loud), 4 * cents(one.rate, i + 1)); };
                     if (double least = far(v2); least > 8) { int best = 0; for (int which = 1; which < 8; ++which) { auto x = v2; if (!x.stay(which)) continue; if (double d = far(x); d < least - 1) { least = d; best = which; } } if (best) { v2.stay(best); ++stays; } }
                 }
-                auto step = v2.next(channel); int want = v.levels[size_t(i)], got = step.level; if (want == CodeOff || got == CodeOff) { // one tick more or less at the end, where the sound is very soft
-                    int left = 0; if (apart(want == CodeOff ? got : want, -32768, loud) == 0) { good = false; continue; } auto off = [&](int steps) { auto x = v2; int level = 0; for (int k = 0; k < steps; ++k) level = x.next(channel).level; return level; };
+                auto step = v2.next(channel); int want = v.levels[size_t(i)], got = step.level(); if (want == CodeOff || got == CodeOff) { // one tick more or less at the end, where the sound is very soft
+                    int left = 0; if (apart(want == CodeOff ? got : want, -32768, loud) == 0) { good = false; continue; } auto off = [&](int steps) { auto x = v2; int level = 0; for (int k = 0; k < steps; ++k) level = x.next(channel).level(); return level; };
                     if (got == CodeOff) { for (int k = i; k < int(v.levels.size()) && v.levels[size_t(k)] != CodeOff; ++k) ++left; } else for (; left < 9 && off(left) != CodeOff; ++left) {} early = left; if (left > 4) { worst = 99999; where = i; a = want; b = got; } good = false; continue; }
                 sum += std::abs(levelUnits(want) - levelUnits(got)); if (round && rates && i + 1 < int(v.rates.size())) sum += 40000 * std::abs(std::log2(double(step.rate) / v.rates[size_t(i) + 1])); // The common modulators have a clock of their own, so what they do can come one tick earlier or later
                 int rate = step.rate; if (patch.shares && !round) { auto near = [&](int x, const std::vector<int>& all, int at) { int lo = x, hi = x; bool first = true; for (int k = std::max(0, at - 2); k <= at + 2 && k < int(all.size()); ++k) if (int y = all[size_t(k)]; y != CodeOff) { lo = first ? y : std::min(lo, y); hi = first ? y : std::max(hi, y); first = false; } return std::clamp(x, lo, hi); };
@@ -125,7 +147,7 @@ inline void compare(const synth::Patch& patch, const Case& c, const Voices& orig
         if (int first = fresh(s).firstRate(); v.rates.empty() || 1200 * std::abs(std::log2(double(first) / v.rate)) > near) number("pitch", first, v.rate);
         r.steps += int(v.levels.size()); r.longer += longer; r.keyUp = seen; r.worst = std::max(r.worst, best);
         if (best > 40) /* 0.2 dB */ { std::ostringstream o; if (gotRate) o << "rate at step " << at << " is " << 1200 * std::log2(double(gotRate) / wantRate) << " cents off; "; o << "level at step " << at << " is " << levelUnits(gotAt) / 200 << " dB, not " << levelUnits(wantAt) / 200 << " dB; key up after step " << v.up << " of " << v.levels.size(); if (std::getenv("SHOW")) { o << " (first wrong " << firstWrong << ")\n   "; auto cents = [](int code) { return int(1200 * std::log2(code / 32768.)); }; for (int l : v.levels) o << ' ' << int(levelUnits(l)); if (!v.rates.empty()) { o << "\n   rates"; for (int x : v.rates) o << ' ' << cents(x); } VoiceControl x = fresh(s); Channel channel = begin; SharedControl common = sharing; std::ostringstream rates; rates << "\n   rates " << cents(x.firstRate()); o << "\n   ";
-            for (int i = 0; i < int(v.levels.size()); ++i) { if (i > v.up) { x.keyUp(64); channel.noteOff(c.key); } for (auto& e : c.events) if (e.ms / 10 + 1 == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); } if (i & 1) { channel.next(int(mine.size())); common.next(patch, channel); } auto z = x.next(channel); o << ' ' << int(levelUnits(z.level)); rates << ' ' << cents(z.rate); } o << rates.str(); } say(o.str()); }
+            for (int i = 0; i < int(v.levels.size()); ++i) { if (i > v.up) { x.keyUp(64); channel.noteOff(c.key); } for (auto& e : c.events) if (e.ms / 10 + 1 == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); } if (i & 1) { channel.next(int(mine.size())); common.next(patch, channel); } auto z = x.next(channel); o << ' ' << int(levelUnits(z.level())); rates << ' ' << cents(z.rate); } o << rates.str(); } say(o.str()); }
     }
 }
 }
