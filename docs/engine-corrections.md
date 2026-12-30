@@ -84,4 +84,4 @@ These are also in `engine/src`, but the other projects do not need them for the 
 
 ## Checked with a K2000, no correction needed
 
-Recordings of OS 3.87 agree with the present engine in: pitch, steps of the velocity, envelopes, attacks from the first millisecond on (program 69), the decay of plucked notes (program 84), tremolo, distortion (program 89) and the end of the reverb. The recordings themselves have about 20% of the right channel in the left one. That comes from the analog path, so the pan of the engines stays as it is.
+Recordings of OS 3.87 agree with the present engine in: pitch, steps of the velocity, envelopes, attacks from the first millisecond on (program 69), the decay of plucked notes (program 84), tremolo, distortion (programs 89 and 131, from soft to loud) and the end of the reverb. Programs 40, 102, 199, 111, 84, 69 and 196 were compared too. The recordings themselves have about 20% of the right channel in the left one. That comes from the analog path, so the pan of the engines stays as it is.
