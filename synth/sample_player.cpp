@@ -1,19 +1,21 @@
 #include "sample_player.h"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace kv::synth {
 namespace {
 constexpr int Taps = SamplePlayer::Taps, Phases = 512;
-/** Between two words, the sound is a sum of 16 words: a sinc in a Kaiser window. How the chip of the K2000 does it is not
-    known; this one adds nothing that you can hear, and its response is the same as that of the present engine */
+/** Between two words, the sound is a sum of the 12 words around it. The weights are a sum of cosines that was fitted to the response
+    of a real K2000: the harmonics of its Default Program at four pitches, and its white noise at three. The treble falls early: 1.7 dB
+    down at 0.78 of half the rate of the words, 10 dB at 0.94. Below, it goes up and down by 0.4 dB */
 struct Filter {
     float rows[Phases + 1][Taps];
     Filter() {
-        auto bessel = [](double x) { double sum = 1, t = 1; for (int k = 1; k < 50; ++k) { t *= x / (2 * k) * (x / (2 * k)); sum += t; } return sum; };
+        constexpr int Reach = 6; constexpr double cosines[] = { .083192, .176284, .168198, .161124, .168857, .10973, .027981, .001094, .00003, -.000023, .000015, -.000013, 0, .000007, -.000013 };
         for (int p = 0; p <= Phases; ++p) {
-            double h[Taps], sum = 0;
-            for (int i = 0; i < Taps; ++i) { double d = i - (Taps / 2 - 1) - double(p) / Phases, w = d / (Taps / 2), sinc = d == 0 ? 1 : std::sin(M_PI * d) / (M_PI * d); sum += h[i] = sinc * bessel(8 * std::sqrt(std::max(0., 1 - w * w))); }
+            double h[Taps] = {}, sum = 0;
+            for (int i = 0; i < Taps; ++i) { double d = i - (Taps / 2 - 1) - double(p) / Phases; if (std::abs(d) < Reach) for (int n = 0; n < int(std::size(cosines)); ++n) h[i] += cosines[n] * std::cos(M_PI * n * d / Reach); sum += h[i]; }
             for (int i = 0; i < Taps; ++i) rows[p][i] = float(h[i] / sum);
         }
     }

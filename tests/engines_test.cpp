@@ -1,6 +1,7 @@
 // The stereo voices of the sample chip, the switch between the original system and the new engine, and the ROM files that each of them needs. No ROM files are used.
 #include <cstdlib>
 #include "calvin/calvin.h"
+#include "chip_filter.h"
 #include "objects.h"
 #include "player/chip_log.h"
 #include "player/host.h"
@@ -25,5 +26,9 @@ int main() {
       auto place = [&](uint32_t at, uint16_t loop, uint16_t end, uint16_t start) { chip.write(at + 8, 0x200); chip.write(at + 10, loop); chip.write(at + 4, 0x200); chip.write(at + 6, end); chip.write(at, 0x200); chip.write(at + 2, start); };
       for (uint32_t at : { 0u, 32u }) { place(at, 100, 1900, 0); chip.write(at + 0x12, 0x8000); chip.write(at + 0x16, 1); } run(200); w = v[0]; ok("the first sample", w > 0 && v[1] == w);
       place(0, 2100, 3900, 2100); chip.write(0x12, 0x4000); run(40); ok("the second sample", v[0] < 0 && std::abs(v[0] + w / 2) < w / 100 && v[1] == w); run(5000); ok("it stays in its loop", v[0] < 0 && v[1] == w); }
+    chip_filter::check([](const std::vector<int16_t>& w) {
+        k2::Calvin chip({}, w.data(), w.size()); int32_t v[k2::Calvin::kVoices]; std::vector<double> x;
+        chip.write(0, 0x200); chip.write(4, 0x200); chip.write(6, uint16_t(w.size() - 1)); chip.write(8, 0x200); chip.write(0x12, chip_filter::Rate); chip.write(0x16, 1);
+        for (int i = 0; i < 20000; ++i) { chip.sample(v); x.push_back(v[0]); } return x; });
     printf("%d failures\n", failures); return failures != 0;
 }

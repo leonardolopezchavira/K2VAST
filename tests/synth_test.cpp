@@ -4,7 +4,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <new>
+#include "chip_filter.h"
 #include "objects.h"
+#include "synth/sample_player.h"
 #include "synth/synth.h"
 #include "synth_scenes.h"
 #include "test.h"
@@ -68,6 +70,10 @@ int main() {
     { // the control part with everything at the same time, also mono mode and delays: no memory for the audio thread
       for (int i = 0; i < 12; ++i) { auto s = i < 6 ? scenes::random(i) : scenes::Scene{}; if (i >= 6) { auto c = cases::controlled(i); s.program = c.program; s.bank = c.bank; s.messages = { { 0, 0x90, c.key, c.velocity }, { 50, 0x90, c.key + 7, 90 }, { 300, 0x80, c.key, 64 }, { 350, 0x80, c.key + 7, 64 } }; }
           Player p; p.load(s.program, s.bank); double top = 0; for (int t = 0; t < s.length; t += 10) { for (auto& m : s.messages) if (m.ms == t) p.midi(m.status, m.key, m.value); watched = true; float b[2][480]; float* o[10] = { b[0], b[1] }; p.e->render(o, 480); watched = false; for (auto& side : b) for (float x : side) top = std::max(top, std::isfinite(x) ? double(std::abs(x)) : 1e9); } ok("a normal level", top < 8, std::to_string(top)); } }
+    chip_filter::check([](const std::vector<int16_t>& w) {
+        synth::SamplePlayer p; int64_t n = int64_t(w.size()); p.start({ w.data(), n, 0, 0, n - 1, synth::Playback::Normal }, chip_filter::Rate, 1); std::vector<float> x(20000);
+        for (size_t i = 0; i < x.size(); i += 40) p.render(&x[i], 40);
+        return x; });
     { // what is not there yet
       Player p; auto q = objects::program(200, 300); auto r = p.e->load(q, objects::bank({ q })); ok("a keymap that is not there", !r.problems.empty()); p.midi(0x90, 60, 100); p.run(.1); ok("gives silence", level(p.left) == 0); }
     same("the audio thread asks for no memory", asked.load(), 0);
