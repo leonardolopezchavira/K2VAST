@@ -63,7 +63,7 @@ The patches were not yet tried in a build of the K2000 Reborn app or of `k2.wasm
 | K2000, dB | 0.3 | 0.5 | 0.3 | -0.2 | -0.4 | 0.1 | 0.25 | -0.8 | -3.0 | -7.2 | -13.5 |
 
 - **Evidence:** recordings of a K2000 with OS 3.87: the harmonics of program 199 at four pitches, and the white noise of program 196 at three rates. All are on one curve. The mean difference in the treble above 4 kHz went from 1.2 to 0.2 dB in program 196, from 0.8 to 0.25 dB in program 199 and from 0.7 to 0.4 dB in program 111.
-- **Second check:** a recording that was not used for the measurement, program 84, Acoustic Guitar, keys 31 to 108. At the start of the notes, the mean difference above 12.5 kHz went from 2.8 to 2.0 dB. Below 10 kHz it stayed at 0.2 to 0.4 dB. The rest at the very top may be the analog output of the K2000; it is not corrected.
+- **Second check:** a recording that was not used for the measurement, program 84, Acoustic Guitar, keys 31 to 108. At the start of the notes, the mean difference above 12.5 kHz went from 2.8 to 2.0 dB. Below 10 kHz it stayed at 0.2 to 0.4 dB. In program 69, Marimba, from 5 to 10 kHz, it went from 1.2 to 0.5 dB. The rest at the very top may be the analog output of the K2000; it is not corrected.
 - **Limit:** below about -100 dB the recording has only its own noise, so false tones that weak could not be compared.
 - **Test:** `tests/chip_filter.h`, for both engines.
 
@@ -84,4 +84,4 @@ These are also in `engine/src`, but the other projects do not need them for the 
 
 ## Checked with a K2000, no correction needed
 
-Recordings of OS 3.87 agree with the present engine in: pitch, steps of the velocity, envelopes, the decay of plucked notes (program 84), tremolo, distortion (program 89) and the end of the reverb. The recordings themselves have about 20% of the right channel in the left one. That comes from the analog path, so the pan of the engines stays as it is.
+Recordings of OS 3.87 agree with the present engine in: pitch, steps of the velocity, envelopes, attacks from the first millisecond on (program 69), the decay of plucked notes (program 84), tremolo, distortion (program 89) and the end of the reverb. The recordings themselves have about 20% of the right channel in the left one. That comes from the analog path, so the pan of the engines stays as it is.
