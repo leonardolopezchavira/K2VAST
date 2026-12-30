@@ -26,7 +26,7 @@ void SamplePlayer::start(const Range& r, int rate, uint32_t seed) {
     sounds_ = r.data && r.size > 0 && std::min({ r.start, r.loop, r.end }) >= 0 && std::max(r.start, r.end) < r.size && r.loop <= r.end;
     switch (r.mode) {
         case Playback::Normal: sounds_ = sounds_ && r.start <= r.end; break;
-        case Playback::Reverse: mirror_ = r.loop + r.end; begin = mirror_ - r.start; sounds_ = sounds_ && begin >= 0; break; // counts up, but takes the words from the other end
+        case Playback::Reverse: mirror_ = r.loop + r.end; begin = mirror_ - r.start; break; // counts up, but takes the words from the other end. Below 0 when it starts after the loop
         case Playback::BothWays: mirror_ = r.end; r_.end = std::max(r.end, 2 * r.end - r.loop - 1); break;                    // the way back comes after the way there
         case Playback::Noise: sounds_ = true; random_ = seed | 1; drawn_ = 0; begin = Taps; r_.loop = 0; r_.end = INT64_C(1) << 30; break;
     }

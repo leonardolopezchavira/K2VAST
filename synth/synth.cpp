@@ -105,12 +105,11 @@ private:
         auto* p = next_.exchange(nullptr, std::memory_order_acq_rel); if (!p) return;
         for (auto& w : waiting_) w.layer = nullptr;
         if (current_) leave(current_);
-        current_ = p; keys_ = 0; glideRate_ = p->glideRate; if (p->shares) { shared_.start(p->shared, channel_.values, Mods::Shared); share(); }
+        current_ = p; keys_ = 0; glideRate_ = p->glideRate; shared_.start(*p, channel_);
     }
     static void leave(Patch* p) { p->users.fetch_sub(1, std::memory_order_release); }
-    void share() { auto& v = channel_.values; v[src::GAsr2] = v[src::Asr2]; v[src::GFun2] = v[src::Fun2]; v[src::GLfo2] = v[src::Lfo2]; v[src::GLfo2Phase] = v[src::Lfo2Phase]; v[src::GFun4] = v[src::Fun4]; }
     /** 20 ms later, for what all voices share */
-    void tick() { channel_.next(sounding()); if (current_ && current_->shares) { shared_.next(current_->shared, channel_.values, Mods::Shared); share(); } }
+    void tick() { channel_.next(sounding()); if (current_) shared_.next(*current_, channel_); }
     int sounding() const { int n = 0; for (auto& v : voices_) n += v.counts(); return n; }
 
     /** a layer that starts later: after its delay */
@@ -119,13 +118,13 @@ private:
     void trigger(int key, int velocity, bool keyUp) {
         for (auto& l : current_->layers) {
             if (!l.plays(key, velocity) || l.atKeyUp != keyUp || !enabled(l)) continue;
-            double x = channel_.values[size_t(l.delaySource)], seconds = l.minDelay + (l.maxDelay - l.minDelay) * x;
+            double x = sourceAtStart(l, channel_.values, l.delaySource, key, velocity), seconds = l.minDelay + (l.maxDelay - l.minDelay) * x;
             if (seconds < .0005) begin(l, key, velocity, !keyUp); else for (auto& w : waiting_) if (!w.layer) { w = { &l, key, velocity, std::lround(seconds * 48000), !keyUp }; break; }
             if (l.opaque) break;
         }
     }
     void begin(const Layer& l, int key, int velocity, bool down) {
-        bool alt = channel_.values[size_t(l.altSource)] >= .5f, glide = current_->mono && gliding();
+        bool alt = sourceAtStart(l, channel_.values, l.altSource, key, velocity) >= .5, glide = current_->mono && gliding();
         for (int side = 0; side < (l.stereo ? 2 : 1); ++side) if (auto s = current_->start(l, side, key, velocity, alt); s.zone) {
             auto& v = place(); v.start(current_, l, s, channel_, key, velocity, glide ? glideFrom_ : key, ++age_); current_->users.fetch_add(1, std::memory_order_relaxed);
             if (glideRate_ != current_->glideRate) v.control.moveTo(key, 0, glideRate_ * TickSeconds);
@@ -204,7 +203,7 @@ private:
 
     const SampleRom rom_; const Objects builtIn_; std::mutex loading_; std::vector<std::shared_ptr<Patch>> patches_; // all that still can play
     std::atomic<Patch*> next_{ nullptr }; Patch* current_ = nullptr; std::array<Voice, Slots> voices_; uint64_t age_ = 0; Highpass highpass_;
-    Channel channel_; Mods shared_; int frame_ = 0; std::array<Later, Waiting> waiting_{}; std::array<uint8_t, 128> velocities_{}, held_{}; int keys_ = 0; std::array<double, 128> glideRates_{}; double glideFrom_ = 60, glideRate_ = 0;
+    Channel channel_; SharedControl shared_; int frame_ = 0; std::array<Later, Waiting> waiting_{}; std::array<uint8_t, 128> velocities_{}, held_{}; int keys_ = 0; std::array<double, 128> glideRates_{}; double glideFrom_ = 60, glideRate_ = 0;
     std::unique_ptr<Resampler> resampler_; double rate_ = 48000; std::atomic<float> target_{ Full * .64f }; std::atomic<bool> boosted_{ false }; float volume_ = -1, limit_ = 1, smooth_ = .005f;
 };
 }

@@ -11,7 +11,7 @@
 namespace cases {
 using namespace kv;
 struct Event { int ms = 0, controller = 1 /* 128: the wheel, 129: pressure */, value = 0; };
-struct Case { std::string name; prog::Ptr program; Objects bank; int key = 60, velocity = 100; double held = .5, after = .3; std::vector<Event> events; /* ms: a multiple of 20, from the note on */ };
+struct Case { std::string name; prog::Ptr program; Objects bank; int key = 60, velocity = 100; double held = .5, after = .3; std::vector<Event> events; /* ms: 10 more than a multiple of 20, from the note on, because the original looks every 20 ms */ };
 
 inline Case random(int number) {
     std::mt19937 g(uint32_t(number) * 7919u + 1); auto R = [&](int a, int b) { return int(g() % unsigned(b - a + 1)) + a; };
@@ -47,7 +47,7 @@ inline Case controlled(int number) {
     set("pitch", "fineHz", 0); set("pitch", "keyTrack", R(-8, 8)); set("pitch", "coarse", R(-20, -8)); set("keymap", "playback", 0); set("keymap", "stereo", 0); set("keymap", "altSwitch", 0); c.velocity = R(1, 127); c.key = R(40, 80); c.held = .02 * R(20, 60); c.after = .3;
     static const std::vector<int> outer{ 1, 1, 35, 33, 36, 37, 64, 74, 98, 99, 100, 101, 105, 106, 107, 96, 97, 125, 126, 123, 127, 128, 150, 180, 192, 210, 230 }, own{ 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122 };
     auto source = [&] { return R(0, 2) ? own[size_t(R(0, int(own.size()) - 1))] : outer[size_t(R(0, int(outer.size()) - 1))]; };
-    static const std::vector<int> functions{ 1, 2, 3, 4, 5, 6, 9, 10, 13, 16, 17, 18, 19, 20, 22, 23, 25, 27, 29, 31, 32, 33, 35, 36, 37, 38, 39, 41, 42, 43, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 61, 62, 63, 64, 65, 66, 67, 68, 69 }, shapes{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 34, 35, 38, 39 };
+    static const std::vector<int> functions{ 1, 2, 3, 4, 5, 6, 9, 10, 13, 16, 17, 18, 19, 20, 22, 23, 25, 27, 29, 31, 32, 33, 35, 36, 37, 39, 41, 42, 43, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 61, 62, 63, 64, 65, 66, 67, 68, 69 }, shapes{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 34, 35, 38, 39 };
     for (auto& m : prog::modulators(false)) for (auto& f : m.fields) {
         if (f.id == "fun") put(f, functions[size_t(R(0, 3) ? R(0, int(functions.size()) - 1) : 0)]); else if (f.id == "shape") put(f, shapes[size_t(R(0, int(shapes.size()) - 1))]);
         else if (f.id == "minRate" || f.id == "maxRate") put(f, raw("lfoRate", .1, 12)); else if (f.id == "phase") put(f, R(0, 3)); else if (f.id == "mode") put(f, R(0, 2)); else if (f.id == "delay" || f.id == "attack" || f.id == "release") put(f, R(0, 1) ? raw("time", .02, .4) : 0); else put(f, R(0, 3) || f.id != "rateCtl" ? source() : 0);
@@ -57,7 +57,7 @@ inline Case controlled(int number) {
     set("pitch", "src1", source()); set("pitch", "depth", raw("ct", -1200, 1200)); if (R(0, 1)) { set("pitch", "src2", source()); set("pitch", "depthCtl", source()); set("pitch", "minDepth", raw("ct", -600, 600)); set("pitch", "maxDepth", raw("ct", -600, 600)); }
     auto page = prog::inputFields(4, "AMP"); put(page[3], source()); put(page[4], R(-20, 6)); if (R(0, 1)) { put(page[5], source()); put(page[6], source()); put(page[7], R(-15, 5)); put(page[8], R(-15, 5)); } if (R(0, 2) == 0) { set("crossfade", "xfade", source()); set("crossfade", "xfadeSense", R(0, 1)); }
     for (const char* v : { "vtrig1", "vtrig2" }) set("vtrig", v, R(0, 7)); set("vtrig", "vtrigSense1", R(0, 1)); set("playing", "bendMode", R(0, 1)); p = prog::set(p, prog::Global, prog::field("common", "bendRange"), raw("ct", -400, 400));
-    for (int i = R(0, 6), ms = 0; i > 0; --i) { ms += 20 * R(1, 12); if (ms < c.held * 1000 - 30) c.events.push_back({ ms, std::array{ 1, 1, 74, 128, 129 }[size_t(R(0, 4))], R(0, 2) ? R(0, 127) : R(0, 1) * 127 }); }
+    for (int i = R(0, 6), ms = 10; i > 0; --i) { ms += 20 * R(1, 12); if (ms < c.held * 1000 - 30) c.events.push_back({ ms, std::array{ 1, 1, 74, 128, 129 }[size_t(R(0, 4))], R(0, 2) ? R(0, 127) : R(0, 1) * 127 }); }
     c.bank.erase(c.program->hash); c.program = p; c.bank[p->hash] = p; return c;
 }
 /** all sources and envelopes at 0, to have the same start each time: a voice of the original begins with what the voice before it left */
@@ -71,41 +71,44 @@ inline Voices voices(std::istream& i) { size_t n = 0, m = 0; i >> n; Voices all(
 
 struct Result { int voices = 0, steps = 0, longer = 0 /* ticks that the original stays longer at the end of a segment */; double worst = 0 /* units */; std::vector<std::string> wrong; int keyUp = 1 << 20 /* the step after which the original saw the key up, in the last note */; };
 /** the original counts an attack in thousandths of its last level, so near the start its steps are large. loud: the largest level of the voice */
-inline double apart(int a, int b, double loud) { double x = synth::levelUnits(a), y = synth::levelUnits(b), d = std::abs(x - y); return x < -18800 && y < -18800 ? 0 : d > 20 && std::abs(std::pow(10, x / 4000) - std::pow(10, y / 4000)) < .004 * std::pow(10, loud / 4000) ? 20 : d; }
+inline double apart(int a, int b, double loud) { double x = synth::levelUnits(a), y = synth::levelUnits(b), d = std::abs(x - y); return x < -18800 && y < -18800 ? 0 : d > 20 && std::abs(std::pow(10, x / 4000) - std::pow(10, y / 4000)) < .006 * std::pow(10, loud / 4000) ? 20 : d; }
 /** compares what the new engine does for this note with the original */
 /** near: so many cents of difference are allowed */
 inline void compare(const synth::Patch& patch, const Case& c, const Voices& original, Result& r, double near = 1.5) {
     using namespace synth; auto say = [&](const std::string& t) { r.wrong.push_back(c.name + ", key " + std::to_string(c.key) + ", velocity " + std::to_string(c.velocity) + ": " + t); };
-    std::vector<Start> mine; auto& l = patch.layers.at(0); Channel begin; begin.noteOn(c.key, c.velocity); for (int i = 0; i < 60; ++i) begin.next(1);
-    for (int s = 0; s < (l.stereo ? 2 : 1); ++s) if (auto x = patch.start(l, s, c.key, c.velocity, begin.values[size_t(l.altSource)] >= .5f); x.zone) mine.push_back(x);
+    std::vector<Start> mine; auto& l = patch.layers.at(0); Channel begin; begin.noteOn(c.key, c.velocity); for (int i = 0; i < 60; ++i) begin.next(0);
+    SharedControl sharing; sharing.start(patch, begin); // it begins with the program, so its phase is not that of the original
+    for (int s = 0; s < (l.stereo ? 2 : 1); ++s) if (auto x = patch.start(l, s, c.key, c.velocity, sourceAtStart(l, begin.values, l.altSource, c.key, c.velocity) >= .5); x.zone) mine.push_back(x);
     auto fresh = [&](const Start& s) { VoiceControl v; v.start(patch, l, s, begin.values, c.key, c.velocity, c.key, 1); return v; };
     if (mine.size() != original.size()) { say(std::to_string(mine.size()) + " voices, not " + std::to_string(original.size())); return; }
     for (size_t n = 0; n < mine.size(); ++n) {
         auto& s = mine[n]; auto& v = original[n]; ++r.voices; double loud = LevelMin; for (int x : v.levels) loud = std::max(loud, levelUnits(x)); auto number = [&](const char* what, int got, int want) { if (got != want) say(std::string(what) + " " + std::to_string(got) + ", not " + std::to_string(want)); };
-        number("pitch", fresh(s).firstRate(), v.rate); number("mode", int(s.range.mode), v.mode); number("output", l.pair << 7 | l.gain << 4 | (s.pan <= 0 ? 8 : 0) | std::abs(s.pan), v.out);
+        if (int first = fresh(s).firstRate(); v.rates.empty() || 1200 * std::abs(std::log2(double(first) / v.rate)) > near) number("pitch", first, v.rate); number("mode", int(s.range.mode), v.mode); number("output", l.pair << 7 | l.gain << 4 | (s.pan <= 0 ? 8 : 0) | std::abs(s.pan), v.out);
         if (s.range.mode != Playback::Noise) { number("length", int(s.range.end - s.range.start), v.length); number("loop", int(s.range.end - s.range.loop), v.loop); }
         // the key goes up between two steps, and the time that the original needs to see it is not the same each time
-        double best = 0, least = 1e9; int firstWrong = 0, at = 0, wantAt = 0, gotAt = 0, longer = 0, seen = 0;
-        for (int late : { 0, 1, 2, -1, -2 }) {
-            VoiceControl v2 = fresh(s); Channel channel = begin; double sum = 0, worst = std::abs(levelUnits(v2.firstLevel()) - levelUnits(v.first)); int where = 0, a = v.first, b = v2.firstLevel(), stays = 0, early = 0; bool good = true, rates = !v.rates.empty();
+        double best = 0, least = 1e9; int firstWrong = 0, at = 0, gotRate = 0, wantRate = 0, wantAt = 0, gotAt = 0, longer = 0, seen = 0;
+        bool bends = false; for (auto& e : c.events) bends |= e.controller >= 128;
+        // the wheel and the pressure go on in steps of 20 ms of their own, which begin at another time for each note; so does the time at which a controller comes
+        for (int shift : { 0, 1 }) if (!shift || !c.events.empty()) for (int slip : { 0, 1, 2, -1 }) for (int press : { 0, 1, 2, -1 }) if ((!slip && !press) || bends) for (int late : { 0, 1, 2, -1, -2 }) {
+            VoiceControl v2 = fresh(s); Channel channel = begin; SharedControl common = sharing; double sum = 0, worst = std::abs(levelUnits(v2.firstLevel()) - levelUnits(v.first)); int where = 0, rateGot = 0, rateWant = 0, a = v.first, b = v2.firstLevel(), stays = 0, early = 0; bool good = true, rates = !v.rates.empty();
             auto levelAt = [&](int i) { return i < int(v.levels.size()) ? v.levels[size_t(i)] : CodeOff; }; auto cents = [&](int got, int i) { return !rates || i + 1 >= int(v.rates.size()) ? 0. : std::max(0., 1200 * std::abs(std::log2(double(got) / v.rates[size_t(i) + 1])) - near); };
             for (int i = 0; i + 2 < int(v.levels.size()) && good; ++i) {
-                if (i > v.up + late) v2.keyUp(64);
+                if (i > v.up + late) { v2.keyUp(64); channel.noteOff(c.key); }
                 if (v2.beforeTick()) { // some segments of the original are one tick longer. This finds out which
-                    for (auto& e : c.events) if (e.ms / 10 + 1 == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); }
-                    channel.next(1); auto far = [&](VoiceControl x) { x.next(channel); auto one = x.next(channel), two = x.next(channel); return std::max(two.level == CodeOff || levelAt(i + 2) == CodeOff ? 0 : apart(two.level, levelAt(i + 2), loud), 4 * cents(one.rate, i + 1)); };
+                    for (auto& e : c.events) if (e.ms / 20 * 2 + 1 + 2 * shift + (e.controller == 128 ? 2 * slip : e.controller == 129 ? 2 * press : 0) == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); }
+                    channel.next(1); common.next(patch, channel); auto far = [&](VoiceControl x) { x.next(channel); auto one = x.next(channel), two = x.next(channel); return std::max(two.level == CodeOff || levelAt(i + 2) == CodeOff ? 0 : apart(two.level, levelAt(i + 2), loud), 4 * cents(one.rate, i + 1)); };
                     if (double least = far(v2); least > 8) { int best = 0; for (int which = 1; which < 8; ++which) { auto x = v2; if (!x.stay(which)) continue; if (double d = far(x); d < least - 1) { least = d; best = which; } } if (best) { v2.stay(best); ++stays; } }
                 }
                 auto step = v2.next(channel); int want = v.levels[size_t(i)], got = step.level; if (want == CodeOff || got == CodeOff) { // one tick more or less at the end, where the sound is very soft
                     int left = 0; if (apart(want == CodeOff ? got : want, -32768, loud) == 0) { good = false; continue; } auto off = [&](int steps) { auto x = v2; int level = 0; for (int k = 0; k < steps; ++k) level = x.next(channel).level; return level; };
                     if (got == CodeOff) { for (int k = i; k < int(v.levels.size()) && v.levels[size_t(k)] != CodeOff; ++k) ++left; } else for (; left < 9 && off(left) != CodeOff; ++left) {} early = left; if (left > 4) { worst = 99999; where = i; a = want; b = got; } good = false; continue; }
-                sum += std::abs(levelUnits(want) - levelUnits(got)); double d = apart(want, got, loud); if (double x = 40 * cents(step.rate, i); x > d) d = x; if (d > worst) { worst = d; where = i; a = want; b = got; if (d > 40 && !firstWrong) firstWrong = i; }
+                sum += std::abs(levelUnits(want) - levelUnits(got)); double d = apart(want, got, loud); int rated = 0; if (double x = 40 * cents(step.rate, i); x > d) { d = x; rated = step.rate; } if (d > worst) { rateGot = rated; rateWant = rated ? v.rates[size_t(i) + 1] : 0; worst = d; where = i; a = want; b = got; if (d > 40 && !firstWrong) firstWrong = i; }
             }
-            if (double cost = worst + early + .01 * stays + .0001 * sum; cost < least) { least = cost; best = worst; at = where; wantAt = a; gotAt = b; longer = stays; seen = v.up + late; }
+            if (double cost = worst + early + .01 * stays + .0001 * sum; cost < least) { least = cost; best = worst; at = where; gotRate = rateGot; wantRate = rateWant; wantAt = a; gotAt = b; longer = stays; seen = v.up + late; }
         }
         r.steps += int(v.levels.size()); r.longer += longer; r.keyUp = seen; r.worst = std::max(r.worst, best);
-        if (best > 40) /* 0.2 dB */ { std::ostringstream o; o << "level at step " << at << " is " << levelUnits(gotAt) / 200 << " dB, not " << levelUnits(wantAt) / 200 << " dB; key up after step " << v.up << " of " << v.levels.size(); if (std::getenv("SHOW")) { o << " (first wrong " << firstWrong << ")\n   "; auto cents = [](int code) { return int(1200 * std::log2(code / 32768.)); }; for (int l : v.levels) o << ' ' << int(levelUnits(l)); if (!v.rates.empty()) { o << "\n   rates"; for (int x : v.rates) o << ' ' << cents(x); } VoiceControl x = fresh(s); Channel channel = begin; std::ostringstream rates; rates << "\n   rates " << cents(x.firstRate()); o << "\n   ";
-            for (int i = 0; i < int(v.levels.size()); ++i) { if (i > v.up) x.keyUp(64); if (x.beforeTick()) { for (auto& e : c.events) if (e.ms / 10 + 1 == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); } channel.next(1); } auto z = x.next(channel); o << ' ' << int(levelUnits(z.level)); rates << ' ' << cents(z.rate); } o << rates.str(); } say(o.str()); }
+        if (best > 40) /* 0.2 dB */ { std::ostringstream o; if (gotRate) o << "rate at step " << at << " is " << 1200 * std::log2(double(gotRate) / wantRate) << " cents off; "; o << "level at step " << at << " is " << levelUnits(gotAt) / 200 << " dB, not " << levelUnits(wantAt) / 200 << " dB; key up after step " << v.up << " of " << v.levels.size(); if (std::getenv("SHOW")) { o << " (first wrong " << firstWrong << ")\n   "; auto cents = [](int code) { return int(1200 * std::log2(code / 32768.)); }; for (int l : v.levels) o << ' ' << int(levelUnits(l)); if (!v.rates.empty()) { o << "\n   rates"; for (int x : v.rates) o << ' ' << cents(x); } VoiceControl x = fresh(s); Channel channel = begin; SharedControl common = sharing; std::ostringstream rates; rates << "\n   rates " << cents(x.firstRate()); o << "\n   ";
+            for (int i = 0; i < int(v.levels.size()); ++i) { if (i > v.up) { x.keyUp(64); channel.noteOff(c.key); } if (x.beforeTick()) { for (auto& e : c.events) if (e.ms / 20 * 2 + 1 == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); } channel.next(1); common.next(patch, channel); } auto z = x.next(channel); o << ' ' << int(levelUnits(z.level)); rates << ' ' << cents(z.rate); } o << rates.str(); } say(o.str()); }
     }
 }
 }

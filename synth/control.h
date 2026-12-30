@@ -53,8 +53,6 @@ public:
     void start(const EnvelopeSettings&, bool straight = false);
     void start(const NaturalEnvelope&);
     double level() const { return level_; }
-    /** the speeds of the first segment, for ENV2 and ENV3: they have them from the tick before */
-    void prepare(const EnvelopeSpeeds& s) { before_ = s; }
     /** the next tick. Each segment keeps the speed that it had at its start. rate: the playback rate, 1 is the recorded pitch; a natural envelope follows it */
     void next(const EnvelopeSpeeds&, double rate = 1);
     /** the key is up: from the next tick on, the release */
@@ -74,12 +72,12 @@ private:
     bool cuts(double tick) const { return over(tick) && !released_ && !back_ && !own_->bothWays && point_ == parts_ - 2 && !part_[size_t(parts_ - 1)].ticks; }
     double before(int part) const;
     void nextNatural();
-    void go(int point, double to, int ticks, int kind);
+    void go(int point, double to, double ticks, int kind);
     void toPart(int part) { go(part, part_[size_t(part)].level, part_[size_t(part)].ticks, kind_[size_t(part)]); }
     const EnvelopeSettings* own_ = nullptr; const NaturalEnvelope* natural_ = nullptr;
-    double level_ = 0, from_ = 0, to_ = 0, base_ = 0, words_ = 0, place_ = 0, end_ = 0, tick_ = 0, speed_ = 1; int point_ = 0, ticks_ = 0, extra_ = 0, loops_ = 0; size_t at_ = 0; int waits_ = 0;
+    double level_ = 0, from_ = 0, to_ = 0, base_ = 0, words_ = 0, place_ = 0, end_ = 0, tick_ = 0, speed_ = 1, fall_ = 1 /* natural: the speed of the release; own: the level of the last release segment */; double ticks_ = 0, extra_ = 0; int point_ = 0, loops_ = 0; size_t at_ = 0; int waits_ = 0;
     std::array<EnvelopeSettings::Point, 4> part_{}; std::array<int, 4> kind_{}; double begin_ = 0; int parts_ = 0, loop_ = -1; // the segments before the release that have a time
-    bool jumps_ = false, silent_ = false, back_ = false, holds_ = false, released_ = false, done_ = false, falls_ = false, straight_ = false, first_ = true; EnvelopeSpeeds speeds_{ 1, 1, 1 }, before_{ 1, 1, 1 };
+    bool looped_ = false, jumps_ = false, silent_ = false, back_ = false, holds_ = false, released_ = false, done_ = false, falls_ = false, straight_ = false, first_ = true; EnvelopeSpeeds speeds_{ 1, 1, 1 };
 };
 
 }

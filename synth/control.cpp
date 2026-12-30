@@ -41,17 +41,29 @@ void Envelope::start(const EnvelopeSettings& e, bool straight) {
     *this = {}; own_ = &e; straight_ = straight; loops_ = e.repeats; auto& p = e.points; bool rises = p[0].ticks; begin_ = level_ = !rises ? p[0].level : straight ? 0 : Silence; int first = e.loopTo - 1;
     for (int i = 0; i < 4; ++i) { if (i == first) { loop_ = parts_; jumps_ = !p[size_t(i)].ticks; } if (p[size_t(i)].ticks || i == 3) { kind_[size_t(parts_)] = i; part_[size_t(parts_++)] = p[size_t(i)]; } }
     if (loop_ == 0 && rises) silent_ = true;
+    if (parts_ == 1 && !part_[0].ticks) begin_ = level_ = part_[0].level;
     first_ = true; from_ = to_ = level_; point_ = 0;
 }
 // kind: the number of the segment, 0 to 6
-void Envelope::go(int point, double to, int ticks, int kind) { point_ = point; from_ = level_; to_ = to; ticks_ = ticks; tick_ = 0; speed_ = (straight_ ? before_ : speeds_)[kind < 3 ? 0 : kind == 3 ? 1 : 2]; extra_ = speed_ == 1 && (straight_ || to - level_ <= 1200) && oneTickLonger(ticks); if (!ticks) level_ = to; }
+void Envelope::go(int point, double to, double ticks, int kind) {
+    point_ = point; from_ = level_; to_ = to; ticks_ = ticks; tick_ = extra_ = 0; speed_ = speeds_[kind < 3 ? 0 : kind == 3 ? 1 : 2]; if (!ticks) { level_ = to; return; }
+    // The K2000 adds up steps, and its rounding makes some segments one tick longer. A step of 1 or more goes to the end at once
+    if (straight_ && std::min(1., speed_ / ticks) * std::abs(to - level_) >= .99998) speed_ = ticks;
+    else if (ticks < .99) speed_ = std::max(speed_, ticks);
+    else if (speed_ >= ticks) extra_ = speed_ - ticks + (straight_ ? speed_ : 0);
+    else if (speed_ == 1 && (straight_ || to - level_ <= 1200) && oneTickLonger(int(ticks + .5))) extra_ = 1;
+}
 double Envelope::before(int part) const { return part ? part_[size_t(part - 1)].level : begin_; }
 bool Envelope::attacked() const { return !own_ || released_ || !own_->points[0].ticks || (!first_ && (point_ > 0 || holds_ || over(tick_))); }
-bool Envelope::decays() const { return !own_ ? natural_->parts[at_].words == 0 : released_ || parts_ == 1 || (!first_ && (loops_ != own_->repeats || back_ || holds_ || point_ == parts_ - 1 || (point_ == parts_ - 2 && over(tick_)))); }
+bool Envelope::decays() const { return !own_ ? looped_ : released_ || parts_ == 1 || (!first_ && (looped_ || holds_ || point_ == parts_ - 1 || (point_ == parts_ - 2 && over(tick_)))); }
 // after a segment: which one is next
 void Envelope::nextOwn() {
     auto& p = own_->points;
-    if (released_) { while (point_ < 7 && !p[size_t(point_)].ticks) ++point_; if (point_ == 7) { done_ = true; return; } int n = point_; go(n + 1, straight_ ? base_ + p[size_t(n)].level : base_ + (n == 6 ? -20000 : p[size_t(n)].level), p[size_t(n)].ticks, n); return; }
+    if (released_) { while (point_ < 7 && !p[size_t(point_)].ticks) ++point_; if (point_ == 7) { done_ = true; return; } int n = point_;
+        if (straight_) { // the speed comes from the levels of the program, also where a level is past the end of the range
+            double way = p[size_t(n)].level - fall_, to = std::clamp(base_ + p[size_t(n)].level, -1., 1.), part = way ? (to - level_) / way : 1; fall_ = p[size_t(n)].level; go(n + 1, to, p[size_t(n)].ticks * (part < 0 ? 1 : std::max(part, 1e-3)), n); return;
+        }
+        go(n + 1, base_ + (n == 6 ? -20000 : p[size_t(n)].level), p[size_t(n)].ticks, n); return; }
     auto again = [&] { back_ = false; toPart(loop_); };
     if (back_) { // it is at the level before point_
         if (point_ > loop_ && !(silent_ && point_ == 1)) { go(point_ - 1, before(point_ - 1), part_[size_t(point_ - 1)].ticks, kind_[size_t(point_ - 1)]); return; }
@@ -59,40 +71,41 @@ void Envelope::nextOwn() {
         again(); return;
     }
     if (point_ + 1 < parts_) { toPart(point_ + 1); return; }
-    if (loop_ < 0 || (own_->repeats && !loops_)) { holds_ = true; return; }
-    if (own_->repeats) --loops_;
+    if (loop_ < 0 || (own_->repeats && (!loops_ || (jumps_ && loop_ == parts_ - 1 && !own_->points[3].ticks)))) { holds_ = true; return; }
+    looped_ = true; if (own_->repeats) --loops_;
     if (own_->bothWays) { back_ = true; int last = parts_ - 1; go(last, silent_ && !last ? level_ : before(last), part_[size_t(last)].ticks, kind_[size_t(last)]); }
-    else if (jumps_) { back_ = true; go(loop_, before(loop_), 1, 0); from_ = to_; }
+    else if (jumps_) { back_ = true; go(loop_, before(loop_), 1, 0); if (loop_ == parts_ - 1 && !own_->points[3].ticks) { from_ = to_; extra_ = 0; } }
     else again();
 }
-void Envelope::start(const NaturalEnvelope& e) { *this = {}; natural_ = &e; end_ = e.parts.empty() ? 0 : e.parts[0].words; }
+void Envelope::start(const NaturalEnvelope& e) { *this = {}; natural_ = &e; end_ = e.parts.empty() ? 0 : e.parts[0].words; speed_ = 0; looped_ = !end_; }
 void Envelope::next(const EnvelopeSpeeds& speeds, double rate) {
     speeds_ = speeds; words_ = rate * TickSeconds * 48000; if (done_) return;
-    if (natural_) { if (!holds_) nextNatural(); return; }
-    struct Keep { Envelope& e; const EnvelopeSpeeds& s; ~Keep() { e.before_ = s; } } keep{ *this, speeds };
+    if (natural_) { if (!speed_) speed_ = speeds[1]; if (!holds_) nextNatural(); return; }
     if (std::exchange(first_, false) && !released_ && !holds_) toPart(0);
     int waits = std::exchange(waits_, 0); if (waits == 2 || (holds_ && !released_)) return;
     if (waits == 3 && !released_) { nextOwn(); return; }
-    for (int guard = 0; guard < 16 && !done_ && !holds_ && over(tick_); ++guard) nextOwn(); // a loop without any time stands still
+    for (int guard = 0; guard < 16 && !done_ && !holds_ && over(tick_); ++guard) { nextOwn(); if (jumps_ && looped_ && loop_ == parts_ - 1 && !released_ && !back_ && !ticks_ && point_ == parts_ - 1) return; } // a loop without any time stands still
     if (done_ || holds_ || over(tick_)) return;
     tick_ += speed_; level_ = straight_ ? from_ + (to_ - from_) * std::min(1., tick_ / ticks_) : between(from_, to_, tick_, ticks_);
     if (cuts(tick_)) { if (waits) waits_ = 3; else nextOwn(); } // the level that stays comes at once
 }
 // A tick belongs to the part where it ends. After the key is up, the sound falls by the part and by the release together. When
 // that part is over, or has no time, it stands still for one tick and then falls by the release only. The speeds change only the
-// part that stays, and the release
+// part that stays, and the release; each keeps the speed that it had at its start
 void Envelope::nextNatural() {
     auto& p = natural_->parts; if (done_ || at_ >= p.size()) return;
-    double step = 0, release = p.back().slope * speeds_[2]; size_t was = at_; place_ += words_;
+    size_t was = at_; place_ += words_; if (released_ && !waits_) { waits_ = 1; fall_ = speeds_[2]; } double step = 0, release = p.back().slope * fall_;
     if (falls_) step = release;
     else {
         while (p[at_].words && place_ >= end_ && at_ + 1 < p.size()) end_ += p[++at_].words;
+        if (at_ != was) speed_ = speeds_[1];
         if (released_ && (at_ != was || !p[at_].words)) falls_ = true;
-        else step = p[at_].words ? p[at_].slope * words_ / 1920 + (released_ ? release : 0) : p[at_].slope * speeds_[1];
+        else step = p[at_].words ? p[at_].slope * words_ / 1920 + (released_ ? release : 0) : p[at_].slope * speed_;
     }
+    if (!released_ && !p[at_].words) looped_ = true;
     level_ += step; done_ = level_ + step <= -18950;
 }
 bool Envelope::ends(const EnvelopeSpeeds& speeds) const { if (natural_) return done_; auto x = *this; x.next(speeds); if (!x.done_ && x.over(x.tick_)) x.nextOwn(); return x.done_; }
-void Envelope::release() { if (released_) return; released_ = true; holds_ = false; if (own_) { base_ = level_; point_ = 4; ticks_ = extra_ = 0; tick_ = 0; back_ = false; } }
-void Envelope::hold() { released_ = false; holds_ = true; falls_ = false; }
+void Envelope::release() { if (released_) return; released_ = true; holds_ = false; if (own_) { base_ = level_; fall_ = 0; point_ = 4; ticks_ = extra_ = tick_ = 0; back_ = false; } }
+void Envelope::hold() { released_ = false; holds_ = true; falls_ = false; if (natural_) waits_ = 0; }
 }

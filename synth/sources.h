@@ -33,10 +33,10 @@ public:
     void next(const AsrSettings&, double trigger, bool still = false);
     double value() const { return value_; }
 private:
-    enum State { Idle, Delay, Attack, Top, Release } state_ = Idle;
+    enum State { Idle, Ending, Delay, Attack, Top, Release } state_ = Idle;
     void go(const AsrSettings&, bool first);
     void fall(const AsrSettings&);
-    double value_ = 0; int left_ = 0; bool on_ = false, quick_ = false, late_ = false;
+    double value_ = 0; int left_ = 0; bool on_ = false, quick_ = false, late_ = false, ready_ = true; // ready: the trigger was off since the last end
 };
 class Lfo {
 public:
@@ -54,7 +54,7 @@ public:
     double value() const { return y_; }
 private:
     void run(int function, double a, double b, bool first);
-    double y_ = 0, low_ = 0, phase_ = 0, wasA_ = 0, wasB_ = 0; bool on_ = false;
+    double y_ = 0, low_ = 0, phase_ = 0; bool on_ = false;
 };
 
 /** the ASRs, LFOs and FUNs of a layer, or those that all layers share. Each reads the values and writes its own there, in the order

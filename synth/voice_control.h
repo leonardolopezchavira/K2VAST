@@ -35,12 +35,20 @@ private:
     void read(const SourceValues& channel);
     void tick(const Channel&);
     void publish();
-    int code() const;
+    int code(double envelope) const;
     int pitch() const;
     EnvelopeSpeeds speeds() const;
     const Layer* layer_ = nullptr; Start start_;
-    SourceValues values_{}; Mods mods_; Envelope env_[3]; EnvelopeSpeeds speeds_{ 1, 1, 1 };
+    SourceValues values_{}; Mods mods_; Envelope env_[3]; double wheel_ = 0, fade_ = 0; EnvelopeSpeeds speeds_{ 1, 1, 1 };
     Random random_; double glide_ = 60, target_ = 60, glideStep_ = 1000, bend_ = 0; mutable double bent_ = 0; int note_ = 60, velocity_ = 0, was_ = 0, now_ = 0, rateWas_ = 0, rateNow_ = 0, step_ = 0, ticks_ = 0, since_ = -1, ended_ = -1, held_ = 0;
     bool key_ = true, let_ = false, fallen_ = false, frozen_ = false, shared_ = false;
+};
+/** what all voices share when Globals is on: ASR2, LFO2, FUN2 and FUN4 run on all the time, and their values belong to the channel */
+class SharedControl {
+public:
+    void start(const Patch&, Channel&);
+    void next(const Patch&, Channel&);
+private:
+    static void give(SourceValues&); Mods mods_;
 };
 }

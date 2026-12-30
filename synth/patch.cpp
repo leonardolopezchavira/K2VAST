@@ -40,6 +40,7 @@ SampleRom sampleRom(const std::map<std::string, Bytes>& files) {
 // ---------------------------------------------------------------- the program
 namespace {
 constexpr int None = 62, Amp = 1; // functions
+constexpr int Warp4 = 38;
 NaturalEnvelope natural(const Bytes& tail, int at) {
     NaturalEnvelope e; bool held = false;
     for (size_t i = size_t(std::max(at, 0)); at >= 0 && i + 4 <= tail.size() && e.parts.size() < 64; i += 4) {
@@ -70,7 +71,7 @@ struct Maker {
             }
             z.start = h.start - base; z.end = h.end - base; auto inside = [&](int64_t x, int64_t otherwise) { return x >= 0 && x <= z.end ? x : otherwise; };
             z.alt = inside(h.alt - base, z.start); z.loop = h.looped() ? inside(h.loop - base, z.start) : z.end;
-            z.volume = 100 * h.volumeAdjust; z.altVolume = 100 * h.altVolumeAdjust; z.maxPitch = h.maxPitch; z.rings = h.flags & 4;
+            z.volume = 100 * h.volumeAdjust; z.altVolume = 100 * h.altVolumeAdjust; z.maxPitch = h.maxPitch; z.rings = h.flags & 4; z.looped = h.looped(); z.bothWays = h.flags & 2; z.backward = !z.bothWays && h.flags & 1; z.startsAtAlt = h.flags & 8;
             int places = H * 32 - 32 - 32 * n; // from the field of this header to the first envelope
             z.envelope = natural(s->tail, s->recalcEnvelopes ? 0 : h.envelope - places - 8); z.altEnvelope = natural(s->tail, s->recalcEnvelopes ? 0 : h.altEnvelope - places - 6);
             out.back() = int32_t(patch.zones.size()); patch.zones.push_back(std::move(z));
@@ -94,7 +95,7 @@ struct Maker {
         EnvelopeSettings s; auto& e = prog::envelope(which); bool amp = which == prog::AMPENV;
         for (size_t i = 0; i < 7; ++i) {
             int level = e.points[i].level ? prog::get(p, n, *e.points[i].level) : 0;
-            s.points[i] = { !amp ? level / 100. : e.points[i].level ? percentUnits(level) : Silence, ticks(prog::scale(e.points[i].time.scale).num(prog::get(p, n, e.points[i].time)).value_or(0)) };
+            s.points[i] = { !amp ? std::min(level / 100., 32767. / 32768) : e.points[i].level ? percentUnits(level) : Silence, ticks(prog::scale(e.points[i].time.scale).num(prog::get(p, n, e.points[i].time)).value_or(0)) };
         }
         int loop = prog::get(p, n, e.loop); s.loopTo = loop & 3; s.bothWays = loop & 4; s.repeats = prog::get(p, n, e.count); return s;
     }
@@ -139,6 +140,7 @@ struct Maker {
         l.atKeyUp = get("playing", "trigger"); l.opaque = get("playing", "opaque"); l.delaySource = get("playing", "delaySrc"); l.minDelay = shown("playing", "minDelay"); l.maxDelay = shown("playing", "maxDelay"); l.bend = decltype(l.bend)(get("playing", "bendMode"));
         l.obeysSustain = !get("pedals", "susPedal"); l.obeysSostenuto = !get("pedals", "sosPedal"); l.obeysFreeze = !get("pedals", "frzPedal"); l.ignoresRelease = get("pedals", "ignRelease"); l.throughAttack = get("pedals", "throughAttack"); l.untilDecay = get("pedals", "untilDecay");
         for (int i : { 0, 1 }) { auto s = std::to_string(i + 1); l.trigLevel[i] = get("vtrig", ("vtrig" + s).c_str()); l.trigReverse[i] = get("vtrig", ("vtrigSense" + s).c_str()); }
+        for (int shared : { n, int(prog::Global) }) for (auto& x : (shared == n ? l.mods : mods(p, prog::Global)).fun) if (x.function == Warp4) not_("the FUN equation warp4(a,b)");
         return l;
     }
 };
@@ -164,9 +166,11 @@ Start Patch::start(const Layer& l, int side, int key, int velocity, bool atAlt) 
     // The tracking of the keymap moves the key that finds the sample. The pitch goes on in cents
     int moved = 6000 + l.keymapKeyTrack * (key - 60) + byVelocity(l.keymapVelTrack, velocity), place = int(std::floor(moved / 100.)) + l.transpose - l.timbre;
     auto& k = (*l.keys[side])[size_t(velocity >> 4)][size_t(std::clamp(place - keymap::FirstNote, 0, 127))]; if (k.zone[side] < 0) return s;
-    auto& z = zones[size_t(k.zone[side])]; bool ahead = l.playback == Playback::Normal || l.playback == Playback::Noise, alt = atAlt && z.alt != z.start && ahead;
+    auto& z = zones[size_t(k.zone[side])]; atAlt = atAlt != z.startsAtAlt; bool ahead = l.playback == Playback::Normal || l.playback == Playback::Noise, alt = atAlt && z.alt != z.start && ahead;
     s.zone = &z; auto& r = s.range; r.data = z.data; r.size = z.size; r.mode = l.playback; r.start = atAlt ? z.alt : z.start; r.end = z.end; r.loop = z.loop;
     if (l.playback == Playback::Reverse) { r.loop = r.start; r.start = z.end; } else if (l.playback == Playback::BothWays) r.loop = r.start;
+    else if (l.playback == Playback::Normal && z.backward) { r.mode = Playback::Reverse; r.loop = r.start; r.start = z.end; r.end = z.looped ? z.loop : r.loop; }
+    else if (l.playback == Playback::Normal && z.bothWays) r.mode = Playback::BothWays;
     s.tuning = k.tuning; s.volume = 100 * k.volume + (alt && l.natural ? z.altVolume : ahead ? z.volume : 0); // backward, the K2000 leaves the volume of the sample out
     // Backward, the K2000 cannot follow the envelope of the sample either: the sound is there while the key is down
     static const EnvelopeSettings gate; // full level, no times
@@ -182,4 +186,17 @@ int centsOf(const Layer& l, const Start& s, double key, int velocity) {
     return cents - s.zone->maxPitch;
 }
 double unitsOf(const Layer& l, const Start& s, double key, int velocity) { return l.adjust + std::trunc(l.levelVelTrack * (velocity - 127) / 127) + l.levelKeyTrack * (key - 60) + s.volume; }
+double sourceAtStart(const Layer& l, const SourceValues& channel, int source, int key, int velocity) {
+    double v = velocity / 127.;
+    switch (source) {
+        case src::KeyNum: return key / 128.;
+        case src::BiKeyNum: return (key - 60) / 128.;
+        case src::AttVel: return v;
+        case src::InvAttVel: return 1 - v;
+        case src::BiAttVel: return 2 * v - 1;
+        case src::VTrig1: case src::VTrig2: { int i = source - src::VTrig1; return (velocity >> 4 >= l.trigLevel[i]) != l.trigReverse[i]; }
+        case src::NoteState: case src::KeyState: case src::AttackState: return 1;
+        default: return channel[size_t(source)];
+    }
+}
 }

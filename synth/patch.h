@@ -24,6 +24,7 @@ struct Range { const int16_t* data = nullptr; int64_t size = 0, start = 0, loop 
 struct Zone {
     const int16_t* data = nullptr; int64_t size = 0, start = 0, alt = 0, loop = 0, end = 0;
     int volume = 0, altVolume = 0 /* units */, maxPitch = 0 /* cents */; NaturalEnvelope envelope, altEnvelope; bool rings = false; // as drums do: the key up does not stop it
+    bool backward = false, bothWays = false, looped = false, startsAtAlt = false; // for layers with the normal playback; the last one changes the places of start and alt
 };
 struct Key { int16_t tuning = 0, volume = 0; int32_t zone[2] = { -1, -1 }; }; // the zones for the first and the second keymap of a layer
 using KeyTable = std::array<std::array<Key, 128>, 8>;                       // 8 velocity levels; key 0 is MIDI note 12
@@ -60,4 +61,6 @@ double unitsOf(const Layer&, const Start&, double key, int velocity);
 /** The setup ROM's own objects are builtIn. problems: what the user must know, such as a sample that is not there or a part of
     the program that this engine does not have yet. nullptr if nothing can play */
 std::shared_ptr<Patch> makePatch(const Program&, const Objects& bank, const Objects& builtIn, const SampleRom& rom, std::vector<std::string>& problems);
+/** the value of a source when the key goes down: that of the channel, or one that comes from this key and its velocity */
+double sourceAtStart(const Layer&, const SourceValues& channel, int source, int key, int velocity);
 }
