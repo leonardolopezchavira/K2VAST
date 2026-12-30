@@ -121,6 +121,7 @@ struct Maker {
         auto shown = [&](const char* id) { for (auto& f : fields) if (f.id == id) return f.scale.empty() ? double(prog::get(p, n, f)) : numberOf(prog::scale(f.scale), prog::get(p, n, f)); return 0.; };
         auto value = [&](const char* id) { double x = shown(id); return slow ? 1200 * std::log2(std::max(x, .001)) : x * by; };
         if (name == "FRQ" || name == "PCH") to.adjust = 100 * raw("coarse") + raw("fine"); else if (name == "SEP") to.adjust = shown("coarse") + raw("fine"); else if (slow) to.adjust = value("coarse") + value("fine"); else to.adjust = value("adjust");
+        if (name == "PWM") to.adjust = by * int8_t(raw("adjust")); // three factory layers have more than 127, which the K2000 reads as less than 0
         to.key = value("keyTrack") / (slow ? 12 : 1); to.velocity = value("velTrack"); to.falls = by == 200 && !slow && name != "RES"; to.both = slow || name == "PCH" || name == "PWM" || name == "POS" || name == "XFD";
         if (slow) to.key = std::round(to.key); // whole cents, as the K2000 has it
         if (name == "PCH") to.hz = raw("fineHz") / 10.;

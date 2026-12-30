@@ -26,7 +26,8 @@ Two allpass2(double x, double c, double q, double& s0, double& s1) {
 void Dsp::start(const DspChain& chain, const std::array<int32_t, 4>& codes) {
     // an oscillator goes on from where the last note in this place left it, as in the K2000. So two notes do not always begin with the same phase
     std::array<int32_t, 4> phases; for (size_t k = 0; k < 4; ++k) phases[k] = state_[k].phase;
-    *this = {}; chain_ = &chain; jump(codes); for (size_t k = 0; k < 4; ++k) { state_[k].phase = phases[k]; if (k && chain.stages[k].op == Op::SyncSlave) state_[k].last = phases[k - 1]; }
+    *this = {}; chain_ = &chain; jump(codes); for (size_t k = 0; k < 4; ++k) { state_[k].phase = phases[k]; if (k && chain.stages[k].op == Op::SyncSlave) state_[k].last = phases[k - 1];
+        if (chain.stages[k].op == Op::Noise && !phases[k]) state_[k].phase = 0x2f6e2b1; } // zeros would stay silent if nothing comes in. The K2000 always has something left from before
 }
 void Dsp::render(const float* in, float (*out)[Piece], int frames) {
     float y[5][Piece], c[4][Piece]; std::copy(in, in + frames, y[0]);

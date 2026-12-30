@@ -42,6 +42,7 @@ bool makeChain(int algorithm, const std::array<int, 5>& functions, DspChain& to)
         if (algorithm == 16 && b == 4) continue;
         for (int i = 0; i < f->count && b + i <= 4; ++i) { to.stages[size_t(b + i - 1)].op = f->ops[i]; taken[b + i] = taken[b + i] || i > 0; }
     }
-    return all;
+    // NOISE+ right before ! AMP becomes a whistle in the original, as if the two shared a memory cell. Two layers of Gremlin Group have it; it is not made here
+    return all && !(functions[3] == 76 && functions[4] == 75);
 }
 }

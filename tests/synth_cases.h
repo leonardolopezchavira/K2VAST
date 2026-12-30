@@ -72,8 +72,8 @@ inline std::vector<Case> functions() {
         auto plain = prog::setAlgorithm(objects::program(200, 200), 0, a); plain = prog::set(plain, prog::Global, prog::field("effect", "wetDry"), 0); plain = prog::set(plain, 0, prog::ampModeField(), 0);
         { auto& e = prog::envelope(prog::AMPENV); for (auto& x : e.points) { if (x.level) plain = prog::set(plain, 0, *x.level, 100); plain = prog::set(plain, 0, x.time, 0); } }
         for (int block = 1; block <= 4; ++block) for (auto& b : prog::blocks(*plain, 0)) if (b.block == block && (b.choices.size() > 1 || block == 1)) for (int code : b.choices) {
-            if (a == 19 && code == 60) continue; // without its filter, this algorithm does something else in the original. No factory program does that
-            auto p = prog::setFunction(plain, 0, block, code); if (a == 19 && block == 2) p = prog::setFunction(p, 0, 1, 69);
+            if (a == 19 && (code == 60 || code == 61)) continue; // without one of its two functions, this algorithm does something else in the original. No factory program does that
+            auto p = prog::setFunction(plain, 0, block, code); if (a == 19 && block < 3) p = prog::setFunction(p, 0, 3 - block, block == 1 ? 68 : 69);
             for (int s = 0; s < 3; ++s) {
                 Case c; auto q = p; for (auto& y : prog::blocks(*p, 0)) for (auto& page : y.pages) { auto f = prog::inputFields(page.block, page.page); q = prog::set(q, 0, f[0], page.page == "AMP" && page.block == 4 ? -6 : settings.at(page.page)[size_t(y.block == block ? s : 1)]); for (auto& x : f) if (x.id == "velTrack") q = prog::set(q, 0, x, 0); }
                 c.name = "algorithm " + std::to_string(a) + ", " + prog::functionName(code) + " (" + std::to_string(code) + "), " + (s == 0 ? "low" : s == 1 ? "middle" : "high"); c.program = q; c.bank = bank; c.bank[q->hash] = q; c.held = .25; c.after = .02; all.push_back(c);
