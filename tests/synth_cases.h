@@ -77,38 +77,51 @@ inline double apart(int a, int b, double loud) { double x = synth::levelUnits(a)
 inline void compare(const synth::Patch& patch, const Case& c, const Voices& original, Result& r, double near = 1.5) {
     using namespace synth; auto say = [&](const std::string& t) { r.wrong.push_back(c.name + ", key " + std::to_string(c.key) + ", velocity " + std::to_string(c.velocity) + ": " + t); };
     std::vector<Start> mine; auto& l = patch.layers.at(0); Channel begin; begin.noteOn(c.key, c.velocity); for (int i = 0; i < 60; ++i) begin.next(0);
-    SharedControl sharing; sharing.start(patch, begin); // it begins with the program, so its phase is not that of the original
+    SharedControl sharing; sharing.start(patch, begin);
     for (int s = 0; s < (l.stereo ? 2 : 1); ++s) if (auto x = patch.start(l, s, c.key, c.velocity, sourceAtStart(l, begin.values, l.altSource, c.key, c.velocity) >= .5); x.zone) mine.push_back(x);
+    begin.values[size_t(src::ChanCount)] = float(double(mine.size()) / 24); // the note counts at once
     auto fresh = [&](const Start& s) { VoiceControl v; v.start(patch, l, s, begin.values, c.key, c.velocity, c.key, 1); return v; };
+    if (mine.empty() && original.size() == 1 && original[0].length <= 2) return; // for the sample "Silence", the original starts a voice that has no sound
     if (mine.size() != original.size()) { say(std::to_string(mine.size()) + " voices, not " + std::to_string(original.size())); return; }
     for (size_t n = 0; n < mine.size(); ++n) {
         auto& s = mine[n]; auto& v = original[n]; ++r.voices; double loud = LevelMin; for (int x : v.levels) loud = std::max(loud, levelUnits(x)); auto number = [&](const char* what, int got, int want) { if (got != want) say(std::string(what) + " " + std::to_string(got) + ", not " + std::to_string(want)); };
-        if (int first = fresh(s).firstRate(); v.rates.empty() || 1200 * std::abs(std::log2(double(first) / v.rate)) > near) number("pitch", first, v.rate); number("mode", int(s.range.mode), v.mode); number("output", l.pair << 7 | l.gain << 4 | (s.pan <= 0 ? 8 : 0) | std::abs(s.pan), v.out);
+        number("mode", int(s.range.mode), v.mode); number("output", l.pair << 7 | l.gain << 4 | (s.pan <= 0 ? 8 : 0) | std::abs(s.pan), v.out);
         if (s.range.mode != Playback::Noise) { number("length", int(s.range.end - s.range.start), v.length); number("loop", int(s.range.end - s.range.loop), v.loop); }
         // the key goes up between two steps, and the time that the original needs to see it is not the same each time
         double best = 0, least = 1e9; int firstWrong = 0, at = 0, gotRate = 0, wantRate = 0, wantAt = 0, gotAt = 0, longer = 0, seen = 0;
         bool bends = false; for (auto& e : c.events) bends |= e.controller >= 128;
         // the wheel and the pressure go on in steps of 20 ms of their own, which begin at another time for each note; so does the time at which a controller comes
-        for (int shift : { 0, 1 }) if (!shift || !c.events.empty()) for (int slip : { 0, 1, 2, -1 }) for (int press : { 0, 1, 2, -1 }) if ((!slip && !press) || bends) for (int late : { 0, 1, 2, -1, -2 }) {
+        // With Globals on, the common modulators run since the program was chosen: the first round finds the place where they are
+        const Channel atFirst = begin; const SharedControl sharedFirst = sharing; auto ahead = [&](int ticks) { begin = atFirst; sharing = sharedFirst; for (int i = 0; i < ticks; ++i) sharing.next(patch, begin); }; int bestAhead = 0, quiet = 60; for (auto& e : c.events) quiet = std::min(quiet, e.ms / 10);
+        for (int round = patch.shares ? -128 : 0; round <= 0; ++round, round == 0 ? (ahead(bestAhead), void(least = 1e9)) : patch.shares ? ahead(round + 128) : void())
+        for (int shift : { 1, 0, 2, -1 }) if (round == 0 || shift == 1) if (shift == 1 || !c.events.empty()) for (int slip : { 0, 1, 2, -1, -2 }) for (int press : { 0, 1, 2, -1, -2 }) if ((!slip && !press) || (bends && !round)) for (int late : { 0, 1, 2, -1, -2 }) for (int off : { 0, 2 }) /* so many steps before the voice, the channel sees the key up */ if (least > 12 && (!round || (!late && !off))) {
+            auto comes = [&](Channel& channel, SharedControl& common, int i) { // what happens before a step
+                for (auto& e : c.events) if (e.ms / 10 + shift + (e.controller == 128 ? 2 * slip : e.controller == 129 ? 2 * press : 0) == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); }
+                if (i & 1) { channel.next(int(mine.size())); common.next(patch, channel); } };
             VoiceControl v2 = fresh(s); Channel channel = begin; SharedControl common = sharing; double sum = 0, worst = std::abs(levelUnits(v2.firstLevel()) - levelUnits(v.first)); int where = 0, rateGot = 0, rateWant = 0, a = v.first, b = v2.firstLevel(), stays = 0, early = 0; bool good = true, rates = !v.rates.empty();
             auto levelAt = [&](int i) { return i < int(v.levels.size()) ? v.levels[size_t(i)] : CodeOff; }; auto cents = [&](int got, int i) { return !rates || i + 1 >= int(v.rates.size()) ? 0. : std::max(0., 1200 * std::abs(std::log2(double(got) / v.rates[size_t(i) + 1])) - near); };
-            for (int i = 0; i + 2 < int(v.levels.size()) && good; ++i) {
-                if (i > v.up + late) { v2.keyUp(64); channel.noteOff(c.key); }
+            for (int i = 0; i + 2 < (round ? std::min(quiet, int(v.levels.size())) : int(v.levels.size())) && good; ++i) {
+                if (i > v.up + late) v2.keyUp(64);
+                if (i == v.up + late + 1 - off) channel.noteOff(c.key);
+                comes(channel, common, i);
                 if (v2.beforeTick()) { // some segments of the original are one tick longer. This finds out which
-                    for (auto& e : c.events) if (e.ms / 20 * 2 + 1 + 2 * shift + (e.controller == 128 ? 2 * slip : e.controller == 129 ? 2 * press : 0) == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); }
-                    channel.next(1); common.next(patch, channel); auto far = [&](VoiceControl x) { x.next(channel); auto one = x.next(channel), two = x.next(channel); return std::max(two.level == CodeOff || levelAt(i + 2) == CodeOff ? 0 : apart(two.level, levelAt(i + 2), loud), 4 * cents(one.rate, i + 1)); };
+                    auto far = [&](VoiceControl x) { Channel later = channel; SharedControl shared = common; x.next(later); comes(later, shared, i + 1); auto one = x.next(later); comes(later, shared, i + 2); auto two = x.next(later); return std::max(two.level == CodeOff || levelAt(i + 2) == CodeOff ? 0 : apart(two.level, levelAt(i + 2), loud), 4 * cents(one.rate, i + 1)); };
                     if (double least = far(v2); least > 8) { int best = 0; for (int which = 1; which < 8; ++which) { auto x = v2; if (!x.stay(which)) continue; if (double d = far(x); d < least - 1) { least = d; best = which; } } if (best) { v2.stay(best); ++stays; } }
                 }
                 auto step = v2.next(channel); int want = v.levels[size_t(i)], got = step.level; if (want == CodeOff || got == CodeOff) { // one tick more or less at the end, where the sound is very soft
                     int left = 0; if (apart(want == CodeOff ? got : want, -32768, loud) == 0) { good = false; continue; } auto off = [&](int steps) { auto x = v2; int level = 0; for (int k = 0; k < steps; ++k) level = x.next(channel).level; return level; };
                     if (got == CodeOff) { for (int k = i; k < int(v.levels.size()) && v.levels[size_t(k)] != CodeOff; ++k) ++left; } else for (; left < 9 && off(left) != CodeOff; ++left) {} early = left; if (left > 4) { worst = 99999; where = i; a = want; b = got; } good = false; continue; }
-                sum += std::abs(levelUnits(want) - levelUnits(got)); double d = apart(want, got, loud); int rated = 0; if (double x = 40 * cents(step.rate, i); x > d) { d = x; rated = step.rate; } if (d > worst) { rateGot = rated; rateWant = rated ? v.rates[size_t(i) + 1] : 0; worst = d; where = i; a = want; b = got; if (d > 40 && !firstWrong) firstWrong = i; }
+                sum += std::abs(levelUnits(want) - levelUnits(got)); if (round && rates && i + 1 < int(v.rates.size())) sum += 40000 * std::abs(std::log2(double(step.rate) / v.rates[size_t(i) + 1])); // The common modulators have a clock of their own, so what they do can come one tick earlier or later
+                int rate = step.rate; if (patch.shares && !round) { auto near = [&](int x, const std::vector<int>& all, int at) { int lo = x, hi = x; bool first = true; for (int k = std::max(0, at - 2); k <= at + 2 && k < int(all.size()); ++k) if (int y = all[size_t(k)]; y != CodeOff) { lo = first ? y : std::min(lo, y); hi = first ? y : std::max(hi, y); first = false; } return std::clamp(x, lo, hi); };
+                    int l = near(got, v.levels, i); if (l == got) want = got; else want = l; if (rates) { int r = near(rate, v.rates, i + 1); rate = i + 1 < int(v.rates.size()) ? int(std::lround(double(rate) / r * v.rates[size_t(i) + 1])) : rate; } }
+                double d = apart(want, got, loud); int rated = 0; if (double x = 40 * cents(rate, i); x > d) { d = x; rated = rate; } if (d > worst) { rateGot = rated; rateWant = rated ? v.rates[size_t(i) + 1] : 0; worst = d; where = i; a = want; b = got; if (d > 40 && !firstWrong) firstWrong = i; }
             }
-            if (double cost = worst + early + .01 * stays + .0001 * sum; cost < least) { least = cost; best = worst; at = where; gotRate = rateGot; wantRate = rateWant; wantAt = a; gotAt = b; longer = stays; seen = v.up + late; }
+            if (double cost = round ? sum : worst + early + .01 * stays + .0001 * sum; cost < least) { least = cost; best = worst; at = where; gotRate = rateGot; wantRate = rateWant; wantAt = a; gotAt = b; longer = stays; seen = v.up + late; if (round) bestAhead = round + 128; }
         }
+        if (int first = fresh(s).firstRate(); v.rates.empty() || 1200 * std::abs(std::log2(double(first) / v.rate)) > near) number("pitch", first, v.rate);
         r.steps += int(v.levels.size()); r.longer += longer; r.keyUp = seen; r.worst = std::max(r.worst, best);
         if (best > 40) /* 0.2 dB */ { std::ostringstream o; if (gotRate) o << "rate at step " << at << " is " << 1200 * std::log2(double(gotRate) / wantRate) << " cents off; "; o << "level at step " << at << " is " << levelUnits(gotAt) / 200 << " dB, not " << levelUnits(wantAt) / 200 << " dB; key up after step " << v.up << " of " << v.levels.size(); if (std::getenv("SHOW")) { o << " (first wrong " << firstWrong << ")\n   "; auto cents = [](int code) { return int(1200 * std::log2(code / 32768.)); }; for (int l : v.levels) o << ' ' << int(levelUnits(l)); if (!v.rates.empty()) { o << "\n   rates"; for (int x : v.rates) o << ' ' << cents(x); } VoiceControl x = fresh(s); Channel channel = begin; SharedControl common = sharing; std::ostringstream rates; rates << "\n   rates " << cents(x.firstRate()); o << "\n   ";
-            for (int i = 0; i < int(v.levels.size()); ++i) { if (i > v.up) { x.keyUp(64); channel.noteOff(c.key); } if (x.beforeTick()) { for (auto& e : c.events) if (e.ms / 20 * 2 + 1 == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); } channel.next(1); common.next(patch, channel); } auto z = x.next(channel); o << ' ' << int(levelUnits(z.level)); rates << ' ' << cents(z.rate); } o << rates.str(); } say(o.str()); }
+            for (int i = 0; i < int(v.levels.size()); ++i) { if (i > v.up) { x.keyUp(64); channel.noteOff(c.key); } for (auto& e : c.events) if (e.ms / 10 + 1 == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); } if (i & 1) { channel.next(int(mine.size())); common.next(patch, channel); } auto z = x.next(channel); o << ' ' << int(levelUnits(z.level)); rates << ' ' << cents(z.rate); } o << rates.str(); } say(o.str()); }
     }
 }
 }

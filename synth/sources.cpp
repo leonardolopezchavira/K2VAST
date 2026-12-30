@@ -51,8 +51,9 @@ void Asr::next(const AsrSettings& s, double trigger, bool still) {
 // ---------------------------------------------------------------- LFO
 void Lfo::next(const LfoSettings& s, double control) {
     control = std::min(std::abs(control), Top);
-    double hz = s.minHz; if (s.rate) hz = s.minHz > 0 && s.maxHz > 0 ? s.minHz * std::pow(s.maxHz / s.minHz, control) : s.minHz + (s.maxHz - s.minHz) * control;
-    phase_ += std::floor(hz * .02 * 8388608 + .5) / 8388608; // in the steps of the K2000: it decides at which tick a level of a step shape begins
+    // The K2000 has the rate in whole cents below one turn for each tick, from 12 octaves below it to 24 Hz. The control moves it in cents too
+    auto cents = [](double hz) { return hz > 0 ? std::clamp(std::round(1200 * std::log2(hz * .02)), -14400., -1271.) : -14400; }; double low = cents(s.minHz);
+    if (s.minHz > 0 || (s.rate && control)) phase_ += std::exp2((s.rate ? low + std::floor((cents(s.maxHz) - low) * control) : low) / 1200);
     phase_ -= std::floor(phase_);
 }
 double Lfo::phase() const { return wrap(2 * phase_); }

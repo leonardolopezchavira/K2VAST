@@ -63,6 +63,8 @@ public:
     bool decays() const;                // all attack segments are over
     /** true when the next tick of the release is the last one. For the natural envelope: when it is silent */
     bool ends(const EnvelopeSpeeds&) const;
+    /** an envelope without any time is at its decay level one tick after the start */
+    void settle() { if (own_ && parts_ == 1 && !part_[0].ticks) level_ = part_[0].level; }
     /** Only for the tests. When the ENVCTL page changes the times, some segments are one tick longer in the original
         system, from the way it rounds; this engine always takes the exact time. This makes the segment that ends now longer. false: none ends now */
     bool stay() { if (!own_ || done_) return false; if (cuts(tick_ + speed_)) { waits_ = 1; return true; } if (!holds_ && !over(tick_)) return false; waits_ = 2; return true; }

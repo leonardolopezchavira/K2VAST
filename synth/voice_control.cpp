@@ -56,16 +56,17 @@ EnvelopeSpeeds VoiceControl::speeds() const {
 void VoiceControl::tick(const Channel& c) {
     ++ticks_; if (glide_ != target_) glide_ = glide_ < target_ ? std::min(target_, glide_ + glideStep_) : std::max(target_, glide_ - glideStep_);
     auto set = [&](int source, double x) { values_[size_t(source)] = float(x); };
-    wheel_ = values_[src::PWheel]; double fade = values_[size_t(layer_->fade)]; // both have the values of the tick before
-    read(c.values); set(src::KeyState, key_); set(src::PPress, c.keyPressure(note_)); set(src::BiPPress, 2 * c.keyPressure(note_) - 1);
+    set(src::KeyState, key_); set(src::PPress, c.keyPressure(note_)); set(src::BiPPress, 2 * c.keyPressure(note_) - 1);
     set(src::RandV1, random_.next()); set(src::RandV2, (1 + random_.next()) / 10); set(src::PlayRate, std::min(1., rateNow_ / 65536.));
+    if (ticks_ > 1) set(src::ChanState, c.values[src::ChanState]);
     auto speed = speeds_ = speeds(); // the envelopes come before the modulators, and see their values of the tick before
     mods_.next(layer_->mods, values_, shared_ ? Mods::All & ~Mods::Shared : Mods::All);
     set(src::NoteState, key_ || held_); // the modulators see it one tick later
     if (since_ >= 0) ++since_;
     if (!frozen_ && (since_ != 1 || !start_.own)) env_[0].next(speed, rateNow_ / 32768.); // the first tick after the key is up stands still
+    if (ticks_ == 1) { env_[1].settle(); env_[2].settle(); }
     if (ticks_ > 1 && !frozen_ && since_ != 1) for (int i : { 1, 2 }) env_[i].next(speed);
-    fade_ = fade; publish(); set(src::AttackState, 0); set(src::ReleaseState, fallen_);
+    publish(); set(src::AttackState, 0); set(src::ReleaseState, fallen_);
 }
 void VoiceControl::keyUp(int velocity) { if (!key_) return; key_ = false; values_[src::RelVel] = float(velocity) / 127; settle(); }
 void VoiceControl::pedal(Pedal p, bool down) {
@@ -77,7 +78,8 @@ void VoiceControl::settle() { let_ = !key_ && !held_ && !layer_->ignoresRelease 
 void VoiceControl::moveTo(int key, int velocity, double keysPerTick) { note_ = key; key_ = true; settle(); target_ = key; if (velocity) velocity_ = velocity; if (keysPerTick > 0) glideStep_ = keysPerTick; else glide_ = key; }
 bool VoiceControl::stay(int which) { auto all = *this; for (int i = 0; i < 3; ++i) if (which >> i & 1 && !env_[i].stay()) { *this = all; return false; } return true; }
 // The odd steps begin a tick. On it, the K2000 finds the new values. It sends the rate between the last two at once and the new one
-// 10 ms later; the level comes one step after the rate.
+// 10 ms later; the level comes one step after the rate. It looks at the controllers at three moments: for the modulators and the
+// envelopes 10 ms before the new rate, for the rate, and 10 ms later for the level.
 VoiceControl::Step VoiceControl::next(const Channel& c) {
     if (ended_ >= 0) return { CodeOff, rateNow_, ++ended_ >= 2 };
     if (step_++ & 1) {
@@ -85,8 +87,10 @@ VoiceControl::Step VoiceControl::next(const Channel& c) {
         if (let_ && !fallen_ && (!l.throughAttack || env_[0].attacked()) && (!l.untilDecay || env_[0].decays())) { fallen_ = true; since_ = 0; for (auto& e : env_) e.release(); }
         else if (!let_ && fallen_) { fallen_ = false; since_ = -1; for (auto& e : env_) e.hold(); }
         bool ends = fallen_ && (since_ > 0 || !start_.own ? env_[0].ends(speeds_) : !start_.own->releases()); if (ends) { ended_ = 0; return { CodeOff, rateNow_, false }; }
-        was_ = now_; rateWas_ = rateNow_; tick(c); now_ = code(env_[0].level()); rateNow_ = pitch(); return { level, (rateWas_ + rateNow_) >> 1, false };
+        was_ = now_; rateWas_ = rateNow_; tick(c); read(c.values); rateNow_ = pitch(); return { level, (rateWas_ + rateNow_) >> 1, false };
     }
+    // The new level is found last. What comes after it, the modulators, the crossfade and the bend, belongs to the next tick
+    read(c.values); if (step_ > 1) now_ = code(env_[0].level()); fade_ = values_[size_t(layer_->fade)]; wheel_ = values_[src::PWheel];
     return { (was_ + now_) >> 1, rateNow_, false };
 }
 void SharedControl::start(const Patch& p, Channel& c) { if (p.shares) { mods_.start(p.shared, c.values, Mods::Shared); give(c.values); } }
