@@ -109,9 +109,9 @@ struct Maker {
         }
         return s;
     }
-    /** Some factory programs have numbers past the end of a scale. The K2000 goes on in the same steps, except for a width, which stays at 5 octaves */
+    /** Some factory programs have numbers past the end of a scale. The K2000 goes on in the same steps, except for a width, which stays at 5 octaves, and the range of a slow oscillator, which stays at 1000 Hz */
     static double numberOf(const prog::Scale& s, int raw) {
-        if (auto x = s.num(raw)) return *x; if (s.max <= s.min) return 0; if (raw > s.max && &s == &prog::scale("octWidth")) return *s.num(s.max);
+        if (auto x = s.num(raw)) return *x; if (s.max <= s.min) return 0; if (raw > s.max && (&s == &prog::scale("octWidth") || &s == &prog::scale("hzRange"))) return *s.num(s.max);
         int end = raw > s.max ? s.max : s.min, next = raw > s.max ? end - 1 : end + 1; double x = *s.num(end); return x + (x - *s.num(next)) * std::abs(raw - end);
     }
     /** an input page. scale: from what the page shows to the unit of its law */

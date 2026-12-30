@@ -84,6 +84,7 @@ These are in `synth`, which the other projects do not have. The present engine i
 - **A key without a sample:** the layer plays when one of its functions makes a sound, such as SINE.
 - **Very short and flat envelope segments:** some of them are one step of 20 ms longer.
 - **AMPENV as a control source:** 0 only while a natural envelope is at its full level.
+- **LF oscillator with a range past its scale** (program 60, Industry Set, layer 25): the range stays at 1000 Hz. The present engine already did this, and a recording of a K2000 agrees with it.
 - **Layers of one note** begin in steps of about 2 ms, not all together. This changes how two layers with almost the same pitch beat.
 
 ## Open questions about the present engine
