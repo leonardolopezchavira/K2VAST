@@ -21,8 +21,8 @@ public:
     /** true when the key is up and no pedal holds the voice */
     bool released() const { return let_; }
     bool keyIsDown() const { return key_; }
-    /** mono mode: the same voice goes on to another key. velocity: 0 leaves it as it is. keysPerTick: 0 is at once */
-    void moveTo(int key, int velocity, double keysPerTick);
+    /** mono mode: the same voice goes on to another key. velocity: 0 leaves it as it is. keysPerTick: 0 is at once. from: the key where the pitch is now, if it is another one */
+    void moveTo(int key, int velocity, double keysPerTick, double from = -1);
     /** the key where the pitch is now */
     double place() const { return glide_; }
     void stopGlide() { target_ = glide_; }

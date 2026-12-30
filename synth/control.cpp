@@ -106,6 +106,7 @@ void Envelope::nextNatural() {
     level_ += step; done_ = level_ + step <= -18950;
 }
 bool Envelope::ends(const EnvelopeSpeeds& speeds) const { if (natural_) return done_; auto x = *this; x.next(speeds); if (!x.done_ && x.over(x.tick_)) x.nextOwn(); return x.done_; }
+bool Envelope::fadesOut(const EnvelopeSpeeds& speeds) const { if (natural_ || released_) return false; auto x = *this; x.next(speeds); if (!x.holds_ && x.over(x.tick_)) x.nextOwn(); return x.holds_ && x.level_ <= Silence; }
 void Envelope::release() { if (released_) return; released_ = true; holds_ = false; if (own_) { base_ = level_; fall_ = 0; point_ = 4; ticks_ = extra_ = tick_ = 0; back_ = false; } }
 void Envelope::hold() { released_ = false; holds_ = true; falls_ = false; if (natural_) waits_ = 0; }
 }

@@ -75,7 +75,7 @@ double Lfo::value(const LfoSettings& s) const {
 void Fun::run(int function, double a, double b, bool first) {
     double y = y_, rate = 0; bool ramp = false, was = on_;
     switch (function) {
-        case 1: y = a + b; break;
+        case 0: case 1: y = a + b; break; // no function is the same as the first one
         case 2: y = a - b; break;
         case 3: y = (a + b) / 2; break;
         case 4: y = a / 2 + b; break;

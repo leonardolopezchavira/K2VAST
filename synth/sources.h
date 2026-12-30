@@ -80,7 +80,9 @@ public:
     void keyPressure(int key, int value) { keys_[std::size_t(key & 127)] = float(value) / 127; }
     float keyPressure(int key) const { return keys_[std::size_t(key & 127)]; }
     void noteOn(int key, int velocity) { down_[std::size_t(key & 127)] = true; range(); values[src::GKeyNum] = float(key) / 128; values[src::GAttVel] = float(velocity) / 127; }
-    void noteOff(int key) { down_[std::size_t(key & 127)] = false; range(); }
+    /** mono mode: the lowest and the highest key are both the key before this one */
+    void only(int key) { values[src::GLowKey] = values[src::GHighKey] = float(key) / 128; }
+    void noteOff(int key, bool mono = false) { down_[std::size_t(key & 127)] = false; if (!mono) range(); }
     /** 20 ms later. voices: how many sound */
     void next(int voices);
     SourceValues values{};

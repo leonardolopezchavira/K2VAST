@@ -75,7 +75,9 @@ void VoiceControl::pedal(Pedal p, bool down) {
     frozen_ = held_ & FreezePedal; settle();
 }
 void VoiceControl::settle() { let_ = !key_ && !held_ && !layer_->ignoresRelease && !start_.rings; }
-void VoiceControl::moveTo(int key, int velocity, double keysPerTick) { note_ = key; key_ = true; settle(); target_ = key; if (velocity) velocity_ = velocity; if (keysPerTick > 0) glideStep_ = keysPerTick; else glide_ = key; }
+void VoiceControl::moveTo(int key, int velocity, double keysPerTick, double from) {
+    if (from >= 0) glide_ = from;
+    note_ = key; key_ = true; settle(); target_ = key; if (velocity) velocity_ = velocity; if (keysPerTick > 0) glideStep_ = keysPerTick; else glide_ = key; }
 bool VoiceControl::stay(int which) { auto all = *this; for (int i = 0; i < 3; ++i) if (which >> i & 1 && !env_[i].stay()) { *this = all; return false; } return true; }
 // The odd steps begin a tick. On it, the K2000 finds the new values. It sends the rate between the last two at once and the new one
 // 10 ms later; the level comes one step after the rate. It looks at the controllers at three moments: for the modulators and the
@@ -86,7 +88,7 @@ VoiceControl::Step VoiceControl::next(const Channel& c) {
         int level = now_; auto& l = *layer_;
         if (let_ && !fallen_ && (!l.throughAttack || env_[0].attacked()) && (!l.untilDecay || env_[0].decays())) { fallen_ = true; since_ = 0; for (auto& e : env_) e.release(); }
         else if (!let_ && fallen_) { fallen_ = false; since_ = -1; for (auto& e : env_) e.hold(); }
-        bool ends = fallen_ && (since_ > 0 || !start_.own ? env_[0].ends(speeds_) : !start_.own->releases()); if (ends) { ended_ = 0; return { CodeOff, rateNow_, false }; }
+        bool ends = fallen_ && (since_ > 0 || !start_.own ? env_[0].ends(speeds_) : !start_.own->releases()); if (ends || (!frozen_ && env_[0].fadesOut(speeds_))) { ended_ = 0; return { CodeOff, rateNow_, false }; }
         was_ = now_; rateWas_ = rateNow_; tick(c); read(c.values); rateNow_ = pitch(); return { level, (rateWas_ + rateNow_) >> 1, false };
     }
     // The new level is found last. What comes after it, the modulators, the crossfade and the bend, belongs to the next tick
