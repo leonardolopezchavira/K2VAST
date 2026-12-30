@@ -185,7 +185,9 @@ struct Maker {
 std::shared_ptr<Patch> makePatch(const Program& p, const Objects& bank, const Objects& builtIn, const SampleRom& rom, std::vector<std::string>& problems) {
     if (auto why = prog::whyNotEditable(p); !why.empty()) { problems.push_back(why); return nullptr; }
     auto patch = std::make_shared<Patch>(); Maker m{ *patch, bank, builtIn, rom, problems, {} };
-    if (prog::get(p, prog::Global, prog::field("effect", "wetDry"))) m.say("The new engine does not have the effect yet, so \"" + p.name + "\" plays without it.");
+    auto fx = [&](const char* group, const char* id) { return prog::get(p, prog::Global, prog::field(group, id)); }; auto& e = patch->effect; e.wet = fx("effect", "wetDry"); e.wetSource = fx("effect", "wetSrc"); e.wetDepth = fx("effect", "wetDepth");
+    e.moves[0] = { fx("fxmodA", "fxParam1"), fx("fxmodA", "fxAdjust1"), fx("fxmodA", "fxSrc1"), fx("fxmodA", "fxDepth1") }; e.moves[1] = { fx("fxmodB", "fxParam2"), fx("fxmodB", "fxAdjust2"), fx("fxmodB", "fxSrc2"), fx("fxmodB", "fxDepth2") };
+    if (auto o = e.wet || (e.wetDepth && e.wetSource) ? std::dynamic_pointer_cast<const Plain>(m.find(prog::effectHash(fx("effect", "effect")), p.name)) : nullptr) e.values = effectValues(*o);
     for (int n = 0; n < p.layers(); ++n) if (auto l = m.layer(p, n)) patch->layers.push_back(std::move(*l));
     auto common = [&](const char* id) { return prog::get(p, prog::Global, prog::field("common", id)); }; auto shown = [&](const char* id) { return prog::scale(prog::field("common", id).scale).num(common(id)).value_or(0); };
     patch->bend = shown("bendRange"); patch->glideRate = shown("portaRate"); patch->mono = common("mono"); patch->legato = !common("legato"); patch->glides = common("porta"); patch->glidesAtStart = !common("attackPorta"); patch->shares = common("globals");

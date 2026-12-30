@@ -68,7 +68,7 @@ public:
         r.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); return r;
     }
     void prepare(double rate) override { rate_ = std::max(8000., rate); resampler_ = std::make_unique<Resampler>(rate_); }
-    int latency() const override { return resampler_->delay(); }
+    int latency() const override { return resampler_->delay() + int(std::lround(EffectPath::Delay * rate_ / 48000)); }
     bool screen(player::Screen&) override { return false; } // it has no operating system with a display
     void button(int, bool) override {}
     void wheel(int) override {}
@@ -107,13 +107,13 @@ private:
         auto* p = next_.exchange(nullptr, std::memory_order_acq_rel); if (!p) return;
         for (auto& w : waiting_) w.layer = nullptr;
         if (current_) leave(current_);
-        current_ = p; keys_ = 0; glideRate_ = p->glideRate; glides_ = p->glides; shared_.start(*p, channel_);
+        current_ = p; keys_ = 0; glideRate_ = p->glideRate; glides_ = p->glides; shared_.start(*p, channel_); effect_.select(p->effect, channel_.values);
     }
     static void leave(Patch* p) { p->users.fetch_sub(1, std::memory_order_release); }
     /** 20 ms later, for what all voices share */
     void tick() {
         if (current_ && current_->mono && active()) { double step = glides_ ? glideStep(glideRate_) : 999; place_ = place_ < monoKey_ ? std::min<double>(monoKey_, place_ + step) : std::max<double>(monoKey_, place_ - step); }
-        channel_.next(sounding()); if (current_) shared_.next(*current_, channel_);
+        channel_.next(sounding()); if (current_) shared_.next(*current_, channel_); effect_.tick(channel_.values);
     }
     int sounding() const { int n = 0; for (auto& v : voices_) n += v.counts(); return n; }
 
@@ -228,11 +228,13 @@ private:
     void part(int frames) {
         float sum[Piece][Resampler::Channels] = {}; for (auto& v : voices_) if (v.patch && !v.render(sum, frames, channel_, [&](int at, int level, int rate) { tell(v, at, Shown::Goes, level, rate); })) { if (v.fade < 0) tell(v, 0, Shown::Ends, CodeOff, v.rate); leave(v.patch); v.patch = nullptr; }
         now_ += frames;
-        for (int i = 0; i < frames; ++i) highpass_.run(sum[i], resampler_->write());
+        for (int i = 0; i < frames; ++i) { // the first pair goes through the effect, and the others wait as long as that takes
+            auto& other = later_[size_t(late_++ % EffectPath::Delay)]; float a[2]; effect_.run(sum[i], a); std::copy(a, a + 2, sum[i]); std::swap_ranges(other.begin(), other.end(), sum[i] + 2); highpass_.run(sum[i], resampler_->write());
+        }
     }
 
     const SampleRom rom_; const Objects builtIn_; const std::function<void(const Shown&)> watch_; int64_t now_ = 0; std::mutex loading_; std::vector<std::shared_ptr<Patch>> patches_; // all that still can play
-    std::atomic<Patch*> next_{ nullptr }; Patch* current_ = nullptr; std::array<Voice, Slots> voices_; uint64_t age_ = 0; Highpass highpass_;
+    std::atomic<Patch*> next_{ nullptr }; Patch* current_ = nullptr; std::array<Voice, Slots> voices_; uint64_t age_ = 0; Highpass highpass_; EffectPath effect_; std::array<std::array<float, Resampler::Channels - 2>, EffectPath::Delay> later_{}; uint64_t late_ = 0;
     Channel channel_; SharedControl shared_; int frame_ = 0; std::array<Later, Waiting> waiting_{}; std::array<uint8_t, 128> held_{}; int keys_ = 0, monoKey_ = 60; std::array<double, 128> glideRates_{}; double glideFrom_ = 12, place_ = 12, glideRate_ = 0; bool glides_ = false;
     std::unique_ptr<Resampler> resampler_; double rate_ = 48000; std::atomic<float> target_{ Full * .64f }; std::atomic<bool> boosted_{ false }; float volume_ = -1, limit_ = 1, smooth_ = .005f;
 };

@@ -7,6 +7,7 @@
 #include <string>
 #include "control.h"
 #include "algorithms.h"
+#include "effect_path.h"
 #include "core/krz.h"
 
 namespace kv::synth {
@@ -60,7 +61,7 @@ struct Start { const Zone* zone = nullptr; Range range; int side = 0, tuning = 0
 struct Patch {
     std::vector<Layer> layers; std::vector<Zone> zones; std::vector<std::shared_ptr<const Words>> words; int64_t sampleBytes = 0;
     std::atomic<int> users{ 1 }; // the player, and each voice
-    double bend = 0 /* cents */, glideRate = 0 /* keys in a second */; bool mono = false, legato = false, glides = false, glidesAtStart = false, shares = false; ModSettings shared; // shares: the layers have ASR2, LFO2, FUN2 and FUN4 together
+    double bend = 0 /* cents */, glideRate = 0 /* keys in a second */; bool mono = false, legato = false, glides = false, glidesAtStart = false, shares = false; ModSettings shared; EffectSettings effect; // shares: the layers have ASR2, LFO2, FUN2 and FUN4 together
     /** side: 0 or 1, for the two keymaps of a stereo layer. alt: the sample begins at its alternate start */
     Start start(const Layer&, int side, int key, int velocity, bool alt) const;
     /** A portamento reached this key. true: another sample begins here, and s is what the voice does with it */
