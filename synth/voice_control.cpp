@@ -42,7 +42,7 @@ void VoiceControl::publish() {
 namespace { double moves(const Layer::Moves& m, const SourceValues& v) { return std::floor(m.depth * v[size_t(m.source)]) + std::floor((m.min + (m.max - m.min) * v[size_t(m.control)]) * v[size_t(m.second)]); } }
 int VoiceControl::code(double envelope) const {
     auto& l = *layer_; double units = envelope + unitsOf(l, start_, glide_, velocity_) + sideUnits(start_.pan) + moves(l.level, values_);
-    if (l.fade) { double x = fade_; units += fadeUnits(l.fadeReverse ? 1 - x : std::abs(x)); }
+    if (l.fade) { double x = fade_; units += fadeUnits(l.fadeReverse ? 1 - std::abs(x) : std::abs(x)); }
     return levelCode(units);
 }
 int VoiceControl::pitch() const {
@@ -61,7 +61,7 @@ void VoiceControl::tick(const Channel& c) {
     if (ticks_ > 1) set(src::ChanState, c.values[src::ChanState]);
     auto speed = speeds_ = speeds(); // the envelopes come before the modulators, and see their values of the tick before
     mods_.next(layer_->mods, values_, shared_ ? Mods::All & ~Mods::Shared : Mods::All);
-    set(src::NoteState, key_ || held_); // the modulators see it one tick later
+    set(src::NoteState, !fallen_); // the modulators see it one tick later
     if (since_ >= 0) ++since_;
     if (!frozen_ && (since_ != 1 || !start_.own)) env_[0].next(speed, rateNow_ / 32768.); // the first tick after the key is up stands still
     if (ticks_ == 1) { env_[1].settle(); env_[2].settle(); }

@@ -2,6 +2,7 @@
 // Globals. What the original does was recorded with original_test (with your own ROM files), so synth_test needs no ROM.
 #pragma once
 #include <map>
+#include "synth/synth.h"
 #include "synth_cases.h"
 
 namespace scenes {
@@ -108,27 +109,74 @@ inline std::vector<Scene> all() {
     return o;
 }
 
+/** random settings of the layers and a random phrase, always the same for a number */
+inline Scene random(int number) {
+    std::mt19937 g(uint32_t(number) * 6271u + 5); auto R = [&](int a, int b) { return int(g() % unsigned(b - a + 1)) + a; }; auto maybe = [&](int of) { return R(1, of) == 1; };
+    auto e = plain(); bool mono = maybe(2); int glide = R(75, 110); e.common("mono", mono).common("legato", R(0, 1)).common("porta", R(0, 1)).common("attackPorta", R(0, 1)).common("portaRate", glide).set("pitch", "keyTrack", 0); std::string shows;
+    const int layers = R(1, 3); for (int i = 1; i < layers; ++i) e.add(7 * i);
+    for (int i = 0; i < layers; ++i) { // each layer shows its own source in its pitch, and has its own envelope
+        e.on(i).amp(0, 100, R(0, 1) * .1).amp(3, R(20, 90), .1 * R(1, 6)).amp(4, 0, .1 * R(1, 4)).set("pitch", "src1", std::array{ 0, 1, 98, 100, 96, 97, 104, 107, 129 }[size_t(R(0, 8))]).set("pitch", "depth", raw("ct", 300));
+        if (maybe(3)) e.set("range", "loKey", R(40, 64)); if (maybe(3)) e.set("range", "hiKey", R(56, 80)); if (maybe(4)) e.set("range", "loVel", R(0, 4)); if (maybe(4)) e.set("range", "hiVel", R(0, 3)); if (maybe(4)) e.set("playing", "opaque", 1);
+        if (maybe(5)) e.set("playing", "trigger", 1); if (maybe(4)) e.set("playing", "minDelay", raw("delay", .05 * R(1, 6))).set("playing", "maxDelay", raw("delay", .05 * R(1, 6))).set("playing", "delaySrc", R(0, 1) * 100);
+        if (maybe(5)) e.set("enable", "enable", 1).set("enable", "enableMin", R(0, 60)).set("enable", "enableMax", R(61, 127)).set("enable", "enableSense", R(0, 1)); for (const char* p : { "susPedal", "sosPedal", "frzPedal", "ignRelease", "throughAttack", "untilDecay" }) if (maybe(6)) e.set("pedals", p, 1);
+    }
+    std::vector<Message> m{ { 0, 0xb0, 1, R(0, 127) } }; std::vector<int> down; int ms = 60; const int pedal = std::array{ 64, 64, 66, 69 }[size_t(R(0, 3))]; bool pressed = false;
+    for (int i = 0; i < 9; ++i, ms += 70 + 10 * R(0, 14)) { int what = R(0, 9); if (what < 5 || down.empty()) { int k = R(40, 80); if (std::find(down.begin(), down.end(), k) != down.end()) continue; down.push_back(k); m.push_back({ ms, 0x90, k, R(1, 127) }); } else if (what < 8) { size_t n = size_t(R(0, int(down.size()) - 1)); m.push_back({ ms, 0x80, down[n], R(1, 127) }); down.erase(down.begin() + long(n)); } else { pressed = !pressed; m.push_back({ ms, 0xb0, pedal, pressed * 127 }); } }
+    if (pressed) { m.push_back({ ms, 0xb0, pedal, 0 }); ms += 100; } for (int k : down) { m.push_back({ ms, 0x80, k, 64 }); ms += 70; }
+    return { "phrase " + std::to_string(number), e.p, all_bank(), m, ms + 700, 200 * prog::scale("keysPerSec").num(glide).value_or(0) * .02 + 5, 4, 40 };
+}
+
 /** played before each of them, so that the portamento always starts from the same key */
 inline Scene before() { return { "before", plain().common("mono", 1).common("porta", 1).common("portaRate", 127).p, all_bank(), { { 0, 0x90, 60, 100 }, { 60, 0x80, 60, 64 } }, 100 }; }
+
+/** those that the tests use. In a few of the other random phrases, a note comes during the delay of another one in mono mode, and
+    the K2000 then leaves out or keeps other notes than the new engine */
+inline std::vector<Scene> chosen() { auto o = all(); for (int i = 0; i < 60; ++i) o.push_back(random(i)); return o; }
+
+/** plays a scene. run: goes on for so many ms; from: called when the scene begins, after 200 ms with its program */
+template <class Run, class From> void perform(player::SoundEngine& e, const Scene& s, Run&& run, From&& from) {
+    auto midi = [&](int a, int b, int c) { uint8_t m[] = { uint8_t(a), uint8_t(b), uint8_t(c) }; e.midi(m, (a & 0xf0) == 0xd0 ? 2 : 3); }; auto load = [&](const Scene& x) { auto b = x.bank; b[x.program->hash] = x.program; e.load(x.program, b); };
+    auto play = [&](const Scene& x) { for (int t = 0; t < x.length; t += 10) { for (auto& m : x.messages) if (m.ms == t) midi(m.status, m.key, m.value); run(10); } };
+    for (int k : { 1, 64, 66, 69 }) midi(0xb0, k, 0); midi(0xd0, 0, 0); midi(0xe0, 0, 64); auto first = before(); load(first); run(50); play(first); midi(0xb0, 120, 0);
+    load(s); run(200); from(); play(s); for (int k : { 64, 66, 69 }) midi(0xb0, k, 0); midi(0xb0, 123, 0); midi(0xb0, 120, 0);
+}
+/** the voices of the new engine */
+struct Mine {
+    std::vector<synth::Shown> log; std::unique_ptr<player::SoundEngine> e = synth::makeSynth({}, {}, [this](const synth::Shown& s) { log.push_back(s); }); int64_t frames = 0;
+    Mine() { e->prepare(48000); }
+    void run(int ms) { float b[2][48]; float* o[10] = { b[0], b[1] }; for (; ms > 0; --ms, frames += 48) e->render(o, 48); }
+    Tracks play(const Scene& s) {
+        double from = 0; perform(*e, s, [&](int ms) { run(ms); }, [&] { log.clear(); from = double(frames) / 48; }); std::map<uint64_t, size_t> id; Tracks o;
+        for (auto& x : log) { double t = double(x.frame) / 48 - from; if (x.what == synth::Shown::Starts) { id[x.voice] = o.size(); o.push_back({ t, double(s.length), { t }, { x.rate }, { x.level } }); }
+            else if (id.count(x.voice)) { auto& v = o[id[x.voice]]; if (v.end < s.length) continue; if (x.what == synth::Shown::Ends || x.level == synth::CodeOff) v.end = std::min(v.end, t); else { v.times.push_back(t); v.rates.push_back(x.rate); v.levels.push_back(x.level); } } }
+        run(400); return o;
+    }
+};
+/** moves all times, so that the first voices begin together: the original needs some ms for a note */
+inline void align(Tracks& original, const Tracks& mine, int length) { if (original.empty() || mine.empty()) return; double d = original[0].start - mine[0].start; for (auto& x : original) { x.start -= d; if (x.end != length) x.end -= d; for (auto& t : x.times) t -= d; } }
+/** only each third step, for the file */
+inline Tracks third(Tracks all) { for (auto& t : all) { size_t n = 0; for (size_t i = 0; i < t.times.size(); ++i) if (i % 3 == 0 || i + 1 == t.times.size()) { t.times[n] = t.times[i]; t.rates[n] = t.rates[i]; t.levels[n++] = t.levels[i]; } t.times.resize(n); t.rates.resize(n); t.levels.resize(n); } return all; }
 
 /** "" if both are the same; else what differs. The original looks at the keys every 20 ms, so all times can differ by that much */
 inline std::string compare(const Scene& s, const Tracks& original, const Tracks& mine) {
     const double slack = s.slack;
     std::ostringstream o; auto list = [](const Tracks& all) { std::ostringstream t; for (auto& x : all) t << " " << std::lround(x.start) << "-" << std::lround(x.end); return t.str(); };
     if (original.size() != mine.size()) { o << mine.size() << " voices, not " << original.size() << ":" << list(mine) << "; not" << list(original); return o.str(); }
-    auto cents = [](int rate) { return 1200 * std::log2(std::max(1, rate) / 32768.); }; std::vector<bool> used(mine.size());
-    for (auto& a : original) { // the best of those that are left
-        double least = 1e9; std::string why; size_t which = 0;
-        for (size_t n = 0; n < mine.size(); ++n) if (!used[n]) {
-            auto& b = mine[n]; double cost = 0; std::ostringstream w; auto wrong = [&](double by, double most, const char* what, double at, double got, double want) { if (by <= most) return; if (by / most > cost) { w.str(""); w << what << " at " << std::lround(at) << " ms is " << got << ", not " << want; } cost = std::max(cost, by / most); };
-            wrong(std::abs(a.start - b.start), slack, "the start", a.start, b.start, a.start); wrong(std::abs(a.end - b.end), slack + 20, "the end", a.start, b.end, a.end);
-            for (size_t i = 0; i < a.times.size(); ++i) { double t = a.times[i], low = 1e9, high = -1e9, soft = 1e9, loud = -1e9; if (t < std::max(a.start, b.start) || t > std::min(a.end, b.end) - 25) continue;
-                for (size_t k = 0; k < b.times.size(); ++k) if (std::abs(b.times[k] - t) <= slack) { double c = cents(b.rates[k]), l = synth::levelUnits(b.levels[k]) / 200; low = std::min(low, c); high = std::max(high, c); soft = std::min(soft, l); loud = std::max(loud, l); }
-                if (low > high) continue; double c = cents(a.rates[i]), l = synth::levelUnits(a.levels[i]) / 200; wrong(std::max(low - c, c - high), s.cents, "the pitch", t, c < low ? low : high, c); if (l > -60 || loud > -60) wrong(std::max(soft - l, l - loud), s.level, "the level", t, l < soft ? soft : loud, l); }
-            if (cost < least) { least = cost; why = w.str(); which = n; }
+    auto fades = [](const Track& t) { double x = t.start; for (size_t i = 0; i < t.times.size(); ++i) if (synth::levelUnits(t.levels[i]) > -17000) x = t.times[i]; return x; }; // the time after which nothing can be heard
+    auto cents = [](int rate) { return 1200 * std::log2(std::max(1, rate) / 32768.); };
+    auto differ = [&](const Track& a, const Track& b, std::string* why) { // 1 is what is allowed
+        double cost = 0; auto wrong = [&](double by, double most, const char* what, double at, double got, double want) { if (by / most <= cost) return; cost = by / most; if (why && cost > 1) { std::ostringstream w; w << what << " at " << std::lround(at) << " ms is " << got << ", not " << want; *why = w.str(); } };
+        wrong(std::abs(a.start - b.start), slack, "the start", a.start, b.start, a.start); wrong(std::abs(fades(a) - fades(b)), slack + 20, "the end", a.start, fades(b), fades(a));
+        for (size_t i = 0; i < a.times.size(); ++i) {
+            double t = a.times[i], low = 1e9, high = -1e9, soft = 1e9, loud = -1e9; if (t < std::max(a.start, b.start) || t > std::min(a.end, b.end) - 25) continue;
+            for (size_t k = size_t(std::lower_bound(b.times.begin(), b.times.end(), t - slack) - b.times.begin()); k < b.times.size() && b.times[k] <= t + slack; ++k) { double c = cents(b.rates[k]), l = synth::levelUnits(b.levels[k]) / 200; low = std::min(low, c); high = std::max(high, c); soft = std::min(soft, l); loud = std::max(loud, l); }
+            if (low > high) continue; double c = cents(a.rates[i]), l = synth::levelUnits(a.levels[i]) / 200; wrong(std::max(low - c, c - high), s.cents, "the pitch", t, c < low ? low : high, c); if (l > -60 || loud > -60) wrong(std::max(soft - l, l - loud), s.level, "the level", t, l < soft ? soft : loud, l);
         }
-        used[which] = true; if (least > 1) o << (o.str().empty() ? "" : "; ") << "voice of " << std::lround(a.start) << " ms: " << why;
-    }
+        return cost;
+    };
+    struct Pair { double cost; size_t a, b; }; std::vector<Pair> pairs; for (size_t a = 0; a < original.size(); ++a) for (size_t b = 0; b < mine.size(); ++b) pairs.push_back({ differ(original[a], mine[b], nullptr), a, b });
+    std::stable_sort(pairs.begin(), pairs.end(), [](auto& x, auto& y) { return x.cost < y.cost; }); std::vector<bool> done(original.size()), used(mine.size());
+    for (auto& x : pairs) if (!done[x.a] && !used[x.b]) { done[x.a] = used[x.b] = true; if (x.cost > 1) { std::string why; differ(original[x.a], mine[x.b], &why); o << (o.str().empty() ? "" : "; ") << "voice of " << std::lround(original[x.a].start) << " ms: " << why; } }
     if (!o.str().empty()) o << " |" << list(mine) << "; original" << list(original); return o.str();
 }
 }

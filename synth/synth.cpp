@@ -109,31 +109,38 @@ private:
     }
     static void leave(Patch* p) { p->users.fetch_sub(1, std::memory_order_release); }
     /** 20 ms later, for what all voices share */
-    void tick() { channel_.next(sounding()); if (current_) shared_.next(*current_, channel_); }
+    void tick() {
+        if (current_ && current_->mono && active()) { double step = glides_ ? glideRate_ * TickSeconds : 999; place_ = place_ < monoKey_ ? std::min<double>(monoKey_, place_ + step) : std::max<double>(monoKey_, place_ - step); }
+        channel_.next(sounding()); if (current_) shared_.next(*current_, channel_);
+    }
     int sounding() const { int n = 0; for (auto& v : voices_) n += v.counts(); return n; }
 
     /** a layer that starts later: after its delay */
-    struct Later { const Layer* layer = nullptr; int key = 0, velocity = 0; int64_t frames = 0; bool down = true; double from = 0; };
+    struct Later { const Layer* layer = nullptr; int key = 0, velocity = 0; int64_t frames = 0; bool down = true; double from = 0; int moved = 0, release = 64, held = 0; /* mono mode: the velocity of the last key that came during the delay */ };
+    /** true if a voice of this layer also starts, or goes on, when the key is up before its time */
+    bool stays(const Later& w) const { auto& l = *w.layer; return w.held || (l.obeysSustain && channel_.values[src::Sustain] >= .5f) || l.throughAttack || l.untilDecay || l.ignoresRelease; }
+    bool hears(const Layer& l, int place, int velocity) const { return l.plays(place, velocity) && enabled(l); }
     bool enabled(const Layer& l) const { double x = 127 * channel_.values[size_t(l.enable)]; bool in = x >= l.enableMin - .01 && x <= l.enableMax + .01; return in != l.enableReverse; }
     /** With portamento, the layers and the samples are those of the key where the pitch starts */
     void trigger(int key, int velocity, bool keyUp) {
         int place = current_->mono && glides_ && !keyUp ? int(glideFrom_) : key;
         for (auto& l : current_->layers) {
-            if (!l.plays(place, velocity) || l.atKeyUp != keyUp || !enabled(l)) continue;
+            if (l.atKeyUp != keyUp || !hears(l, place, velocity)) continue;
             double x = sourceAtStart(l, channel_.values, l.delaySource, key, velocity), seconds = l.minDelay + (l.maxDelay - l.minDelay) * x;
-            bool down = !keyUp || (current_->mono && keys_); double from = keyUp ? key : glideFrom_; if (seconds < .0005) begin(l, key, velocity, down, from);
-            else if (down || (l.obeysSustain && channel_.values[src::Sustain] >= .5f)) for (auto& w : waiting_) if (!w.layer) { w = { &l, key, velocity, std::lround(seconds * 48000), down, from }; break; } // nothing starts after the key is up
+            bool down = !keyUp || (current_->mono && keys_); double from = keyUp ? key : glideFrom_; Later n{ &l, key, velocity, std::lround(seconds * 48000), down, from, 0, keyUp ? velocity : 64 }; if (seconds < .0005) begin(n);
+            else if (down || stays(n)) for (auto& w : waiting_) if (!w.layer) { w = n; break; }
             if (l.opaque) break;
         }
     }
-    void begin(const Layer& l, int key, int velocity, bool down, double from) {
-        int sides = l.stereo ? 2 : 1; bool alt = sourceAtStart(l, channel_.values, l.altSource, key, velocity) >= .5, glide = current_->mono && glides_ && down;
+    void begin(const Later& n) {
+        auto& l = *n.layer; int key = n.key, velocity = n.velocity; int sides = l.stereo ? 2 : 1; bool alt = sourceAtStart(l, channel_.values, l.altSource, key, velocity) >= .5, glide = current_->mono && glides_ && n.down;
         channel_.values[src::ChanCount] = float(std::min(1., (sounding() + sides) / 24.)); // the new voices count at once
         for (int side = 0; side < sides; ++side) if (auto s = current_->start(l, side, key, velocity, alt); s.zone) {
-            auto& v = place(); v.start(current_, l, s, channel_, key, velocity, glide ? from : key, ++age_); tell(v, 0, Shown::Starts, v.control.firstLevel(), v.rate); current_->users.fetch_add(1, std::memory_order_relaxed);
+            auto& v = place(); v.start(current_, l, s, channel_, key, velocity, glide ? n.from : key, ++age_); tell(v, 0, Shown::Starts, v.control.firstLevel(), v.rate); current_->users.fetch_add(1, std::memory_order_relaxed);
             if (glideRate_ != current_->glideRate) v.control.moveTo(key, 0, glideRate_ * TickSeconds);
-            if (current_->mono && down && keys_ && held_[size_t(keys_ - 1)] != key) v.control.moveTo(held_[size_t(keys_ - 1)], monoVelocity_, glides_ ? glideRate_ * TickSeconds : 0, placeOf(v)); // another key came during the delay
-            if (!down) { for (auto p : { std::pair{ VoiceControl::SustainPedal, src::Sustain } }) if (channel_.values[size_t(p.second)] >= .5f) v.control.pedal(p.first, true); v.control.keyUp(64); }
+            if (current_->mono && (monoKey_ != key || (glide && place_ != n.from))) v.control.moveTo(monoKey_, n.moved, glides_ ? glideRate_ * TickSeconds : 0, place_); // another key came during the delay
+            for (auto p : { VoiceControl::SostenutoPedal, VoiceControl::FreezePedal }) if (n.held & p) v.control.pedal(p, true);
+            if (!n.down) { for (auto p : { std::pair{ VoiceControl::SustainPedal, src::Sustain } }) if (channel_.values[size_t(p.second)] >= .5f) v.control.pedal(p.first, true); v.control.keyUp(n.release); }
         }
     }
     void noteOn(int key, int velocity) {
@@ -142,11 +149,11 @@ private:
         trigger(key, velocity, false);
     }
     void noteOff(int key, int velocity) {
-        channel_.noteOff(key, current_ && current_->mono); bool sustain = channel_.values[src::Sustain] >= .5f; if (!current_) return;
-        for (auto& w : waiting_) if (w.layer && w.key == key) { w.down = false; if (!sustain || !w.layer->obeysSustain) w.layer = nullptr; }
-        if (current_->mono) { if (monoOff(key, velocity)) return; } else for (auto& v : voices_) if (v.patch && v.key == key) up(v, velocity);
+        channel_.noteOff(key, current_ && current_->mono); if (!current_) return;
+        if (current_->mono) { if (monoOff(key, velocity)) return; } else { for (auto& w : waiting_) if (w.key == key) letGo(w, velocity); for (auto& v : voices_) if (v.patch && v.key == key) up(v, velocity); }
         trigger(key, velocity, true); // with the velocity of the release
     }
+    void letGo(Later& w, int velocity) { if (!w.layer || !w.down) return; w.down = false; w.release = velocity; if (!stays(w)) w.layer = nullptr; }
     void up(Voice& v, int velocity) { if (channel_.values[src::Sustain] >= .5f) v.control.pedal(VoiceControl::SustainPedal, true); v.control.keyUp(velocity); }
     void controller(int number, int value) {
         bool was = number < 96 && channel_.values[size_t(number)] >= .5f, down = value >= 64; channel_.controller(number, value);
@@ -156,30 +163,38 @@ private:
             auto pedal = number == src::Sustain ? VoiceControl::SustainPedal : number == src::Sostenuto ? VoiceControl::SostenutoPedal : VoiceControl::FreezePedal;
             // the sustain pedal holds only the notes whose key is up, so that a key that is down can still end its note
             if (down || was) for (auto& v : voices_) if (v.counts() && (!down || pedal != VoiceControl::SustainPedal || !v.control.keyIsDown())) v.control.pedal(pedal, down);
-            if (pedal == VoiceControl::SustainPedal && !down) for (auto& w : waiting_) if (w.layer && !w.down) w.layer = nullptr;
+            for (auto& w : waiting_) if (w.layer) { // these pedals hold a layer in its delay too
+                if (!down) w.held &= ~pedal; else if (pedal != VoiceControl::SustainPedal && (pedal == VoiceControl::SostenutoPedal ? w.layer->obeysSostenuto : w.layer->obeysFreeze)) w.held |= pedal;
+                if (!w.down && !stays(w)) w.layer = nullptr;
+            }
         }
-        if (number == 123) { for (auto& v : voices_) if (v.patch) v.control.keyUp(64); for (auto& w : waiting_) w.layer = nullptr; keys_ = 0; }
+        if (number == 123) { for (auto& v : voices_) if (v.patch) v.control.keyUp(64); channel_.values[src::ChanState] = 0; for (auto& w : waiting_) w.layer = nullptr; keys_ = 0; }
         if (number == 120) { for (auto& v : voices_) if (v.counts()) fade(v); for (auto& w : waiting_) w.layer = nullptr; keys_ = 0; }
     }
 
     // ---- mono mode: one key at a time, the last one that went down. The others wait, and come back when it goes up
     
     Voice* leader() { Voice* n = nullptr; for (auto& v : voices_) if (v.counts() && v.patch == current_ && !v.control.released() && (!n || v.age > n->age)) n = &v; return n; }
+    bool active() { bool any = leader(); for (auto& w : waiting_) any |= w.layer != nullptr; return any; }
     void follow() { for (auto& v : voices_) if (v.counts() && v.patch == current_) { glideFrom_ = v.control.place(); } if (auto* v = leader()) glideFrom_ = v->control.place(); }
-    void moveAll(int key, int velocity) { for (auto& v : voices_) if (v.counts() && v.patch == current_ && !v.control.released()) { v.key = key; v.control.moveTo(key, velocity, glides_ ? glideRate_ * TickSeconds : 0); } }
-    double placeOf(const Voice& but) { Voice* n = nullptr; for (auto& v : voices_) if (&v != &but && v.counts() && v.patch == current_ && !v.control.released() && (!n || v.age > n->age)) n = &v; return n ? n->control.place() : -1; }
+    void moveAll(int key, int velocity) { monoKey_ = key; for (auto& w : waiting_) if (velocity) w.moved = velocity; for (auto& v : voices_) if (v.counts() && v.patch == current_ && !v.control.released()) { v.key = key; v.control.moveTo(key, velocity, glides_ ? glideRate_ * TickSeconds : 0); } }
     void remove(int key) { int n = 0; for (int i = 0; i < keys_; ++i) if (held_[size_t(i)] != key) held_[size_t(n++)] = uint8_t(held_[size_t(i)]); keys_ = n; }
     void monoOn(int key, int velocity) {
-        bool overlaps = keys_ > 0; channel_.only(overlaps ? held_[size_t(keys_ - 1)] : key); remove(key); held_[size_t(keys_++)] = uint8_t(key); monoVelocity_ = velocity; follow(); auto* v = leader();
-        if (v && current_->legato) { moveAll(key, velocity); return; }
-        if (!v && !overlaps && !current_->glidesAtStart) glideFrom_ = key;
-        for (auto& x : voices_) if (x.counts() && x.patch == current_) fade(x);
+        bool overlaps = keys_ > 0, sounds = active();
+        if (sounds && !leader()) glideFrom_ = place_; else follow(); // during the delay, the portamento goes on
+        double from = sounds || overlaps || current_->glidesAtStart ? glideFrom_ : key; auto push = [&] { channel_.only(overlaps ? held_[size_t(keys_ - 1)] : key); remove(key); held_[size_t(keys_++)] = uint8_t(key); monoKey_ = key; };
+        bool plays = false; for (auto& l : current_->layers) plays |= l.hasKey(key);
+        if (!plays) return; // the K2000 does not see a key that is in the range of no layer
+        if (sounds && current_->legato) { push(); moveAll(key, velocity); return; }
+        push(); glideFrom_ = place_ = from; for (auto& x : voices_) if (x.counts() && x.patch == current_) fade(x);
         for (auto& w : waiting_) w.layer = nullptr;
-        trigger(key, velocity, false); glideFrom_ = leader() ? leader()->control.place() : key;
+        trigger(key, velocity, false);
     }
     /** true: another key is still down */
     bool monoOff(int key, int velocity) {
-        bool top = keys_ && held_[size_t(keys_ - 1)] == key; remove(key); if (!keys_) channel_.only(key); else { trigger(key, velocity, true); if (top) moveAll(held_[size_t(keys_ - 1)], 0); return true; }
+        int all = keys_; bool top = keys_ && held_[size_t(keys_ - 1)] == key; remove(key); if (keys_ == all) return true;
+        if (keys_) { trigger(key, velocity, true); if (top) moveAll(held_[size_t(keys_ - 1)], 0); return true; }
+        channel_.only(key); for (auto& w : waiting_) letGo(w, velocity);
         follow(); for (auto& v : voices_) if (v.counts() && v.patch == current_) { if (v.control.keyIsDown()) up(v, velocity); v.control.stopGlide(); }
         return false;
     }
@@ -203,7 +218,7 @@ private:
         for (int left = frames; left > 0;) { // what waits comes at its own time
             int n = left; if (!frame_) tick(); n = std::min(n, TickFrames - frame_); for (auto& w : waiting_) if (w.layer) n = int(std::min<int64_t>(n, std::max<int64_t>(1, w.frames)));
             part(n); left -= n; frame_ = (frame_ + n) % TickFrames;
-            for (auto& w : waiting_) if (w.layer && (w.frames -= n) <= 0) { auto x = w; w.layer = nullptr; begin(*x.layer, x.key, x.velocity, x.down, x.from); }
+            for (auto& w : waiting_) if (w.layer && (w.frames -= n) <= 0) { auto x = w; w.layer = nullptr; begin(x); }
         }
     }
     void part(int frames) {
@@ -214,7 +229,7 @@ private:
 
     const SampleRom rom_; const Objects builtIn_; const std::function<void(const Shown&)> watch_; int64_t now_ = 0; std::mutex loading_; std::vector<std::shared_ptr<Patch>> patches_; // all that still can play
     std::atomic<Patch*> next_{ nullptr }; Patch* current_ = nullptr; std::array<Voice, Slots> voices_; uint64_t age_ = 0; Highpass highpass_;
-    Channel channel_; SharedControl shared_; int frame_ = 0; std::array<Later, Waiting> waiting_{}; std::array<uint8_t, 128> held_{}; int keys_ = 0, monoVelocity_ = 0; std::array<double, 128> glideRates_{}; double glideFrom_ = 12, glideRate_ = 0; bool glides_ = false;
+    Channel channel_; SharedControl shared_; int frame_ = 0; std::array<Later, Waiting> waiting_{}; std::array<uint8_t, 128> held_{}; int keys_ = 0, monoKey_ = 60; std::array<double, 128> glideRates_{}; double glideFrom_ = 12, place_ = 12, glideRate_ = 0; bool glides_ = false;
     std::unique_ptr<Resampler> resampler_; double rate_ = 48000; std::atomic<float> target_{ Full * .64f }; std::atomic<bool> boosted_{ false }; float volume_ = -1, limit_ = 1, smooth_ = .005f;
 };
 }

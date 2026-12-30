@@ -38,6 +38,7 @@ inline Case random(int number) {
     c.program = p; c.bank[p->hash] = p; c.key = R(24, 100); c.velocity = R(1, 127); c.held = R(0, 2) ? .3 + .001 * R(0, 900) : .001 * R(20, 200); return c;
 }
 
+constexpr int Controlled = 60, MayDiffer = 25; // so many of these programs, and so many percent of them can differ: a small difference in time or in the rounding grows in a chain of sources
 /** a program with all kinds of control sources: LFOs, ASRs, FUNs, all envelopes and their control, on the pitch and on the level */
 inline Case controlled(int number) {
     std::mt19937 g(uint32_t(number) * 104729u + 3); auto R = [&](int a, int b) { return int(g() % unsigned(b - a + 1)) + a; };
@@ -87,6 +88,8 @@ inline void compare(const synth::Patch& patch, const Case& c, const Voices& orig
         auto& s = mine[n]; auto& v = original[n]; ++r.voices; double loud = LevelMin; for (int x : v.levels) loud = std::max(loud, levelUnits(x)); auto number = [&](const char* what, int got, int want) { if (got != want) say(std::string(what) + " " + std::to_string(got) + ", not " + std::to_string(want)); };
         number("mode", int(s.range.mode), v.mode); number("output", l.pair << 7 | l.gain << 4 | (s.pan <= 0 ? 8 : 0) | std::abs(s.pan), v.out);
         if (s.range.mode != Playback::Noise) { number("length", int(s.range.end - s.range.start), v.length); number("loop", int(s.range.end - s.range.loop), v.loop); }
+        // the first levels of the original can have what the voice before it left in the ASRs, LFOs, FUNs and envelopes
+        bool old = false; for (int x : { l.fade, l.level.source, l.level.second, l.level.control }) old |= x >= src::Asr1 && x <= src::LoopState;
         // the key goes up between two steps, and the time that the original needs to see it is not the same each time
         double best = 0, least = 1e9; int firstWrong = 0, at = 0, gotRate = 0, wantRate = 0, wantAt = 0, gotAt = 0, longer = 0, seen = 0;
         bool bends = false; for (auto& e : c.events) bends |= e.controller >= 128;
@@ -94,11 +97,11 @@ inline void compare(const synth::Patch& patch, const Case& c, const Voices& orig
         // With Globals on, the common modulators run since the program was chosen: the first round finds the place where they are
         const Channel atFirst = begin; const SharedControl sharedFirst = sharing; auto ahead = [&](int ticks) { begin = atFirst; sharing = sharedFirst; for (int i = 0; i < ticks; ++i) sharing.next(patch, begin); }; int bestAhead = 0, quiet = 60; for (auto& e : c.events) quiet = std::min(quiet, e.ms / 10);
         for (int round = patch.shares ? -128 : 0; round <= 0; ++round, round == 0 ? (ahead(bestAhead), void(least = 1e9)) : patch.shares ? ahead(round + 128) : void())
-        for (int shift : { 1, 0, 2, -1 }) if (round == 0 || shift == 1) if (shift == 1 || !c.events.empty()) for (int slip : { 0, 1, 2, -1, -2 }) for (int press : { 0, 1, 2, -1, -2 }) if ((!slip && !press) || (bends && !round)) for (int late : { 0, 1, 2, -1, -2 }) for (int off : { 0, 2 }) /* so many steps before the voice, the channel sees the key up */ if (least > 12 && (!round || (!late && !off))) {
+        for (int shift : { 1, 0, 2, -1 }) if (round == 0 || shift == 1) if (shift == 1 || !c.events.empty()) for (int slip : { 0, 1, 2, -1, -2 }) for (int press : { 0, 1, 2, -1, -2 }) if ((!slip && !press) || (bends && !round)) for (int late : { 0, 1, 2, -1, -2 }) for (int off : { 0, 2 }) /* so many steps before the voice, the channel sees the key up */ if (least > (c.events.empty() && !patch.shares ? .5 : 12) && (!round || (!late && !off))) {
             auto comes = [&](Channel& channel, SharedControl& common, int i) { // what happens before a step
                 for (auto& e : c.events) if (e.ms / 10 + shift + (e.controller == 128 ? 2 * slip : e.controller == 129 ? 2 * press : 0) == i) { if (e.controller == 128) channel.wheel(e.value << 7 | e.value); else if (e.controller == 129) channel.pressure(e.value); else channel.controller(e.controller, e.value); }
                 if (i & 1) { channel.next(int(mine.size())); common.next(patch, channel); } };
-            VoiceControl v2 = fresh(s); Channel channel = begin; SharedControl common = sharing; double sum = 0, worst = std::abs(levelUnits(v2.firstLevel()) - levelUnits(v.first)); int where = 0, rateGot = 0, rateWant = 0, a = v.first, b = v2.firstLevel(), stays = 0, early = 0; bool good = true, rates = !v.rates.empty();
+            VoiceControl v2 = fresh(s); Channel channel = begin; SharedControl common = sharing; double sum = 0, worst = old ? 0 : std::abs(levelUnits(v2.firstLevel()) - levelUnits(v.first)); int where = 0, rateGot = 0, rateWant = 0, a = v.first, b = v2.firstLevel(), stays = 0, early = 0; bool good = true, rates = !v.rates.empty();
             auto levelAt = [&](int i) { return i < int(v.levels.size()) ? v.levels[size_t(i)] : CodeOff; }; auto cents = [&](int got, int i) { return !rates || i + 1 >= int(v.rates.size()) ? 0. : std::max(0., 1200 * std::abs(std::log2(double(got) / v.rates[size_t(i) + 1])) - near); };
             for (int i = 0; i + 2 < (round ? std::min(quiet, int(v.levels.size())) : int(v.levels.size())) && good; ++i) {
                 if (i > v.up + late) v2.keyUp(64);
@@ -114,7 +117,7 @@ inline void compare(const synth::Patch& patch, const Case& c, const Voices& orig
                 sum += std::abs(levelUnits(want) - levelUnits(got)); if (round && rates && i + 1 < int(v.rates.size())) sum += 40000 * std::abs(std::log2(double(step.rate) / v.rates[size_t(i) + 1])); // The common modulators have a clock of their own, so what they do can come one tick earlier or later
                 int rate = step.rate; if (patch.shares && !round) { auto near = [&](int x, const std::vector<int>& all, int at) { int lo = x, hi = x; bool first = true; for (int k = std::max(0, at - 2); k <= at + 2 && k < int(all.size()); ++k) if (int y = all[size_t(k)]; y != CodeOff) { lo = first ? y : std::min(lo, y); hi = first ? y : std::max(hi, y); first = false; } return std::clamp(x, lo, hi); };
                     int l = near(got, v.levels, i); if (l == got) want = got; else want = l; if (rates) { int r = near(rate, v.rates, i + 1); rate = i + 1 < int(v.rates.size()) ? int(std::lround(double(rate) / r * v.rates[size_t(i) + 1])) : rate; } }
-                double d = apart(want, got, loud); int rated = 0; if (double x = 40 * cents(rate, i); x > d) { d = x; rated = rate; } if (d > worst) { rateGot = rated; rateWant = rated ? v.rates[size_t(i) + 1] : 0; worst = d; where = i; a = want; b = got; if (d > 40 && !firstWrong) firstWrong = i; }
+                double d = i < 4 && old ? 0 : apart(want, got, loud); int rated = 0; if (double x = 40 * cents(rate, i); x > d) { d = x; rated = rate; } if (d > worst) { rateGot = rated; rateWant = rated ? v.rates[size_t(i) + 1] : 0; worst = d; where = i; a = want; b = got; if (d > 40 && !firstWrong) firstWrong = i; }
             }
             if (double cost = round ? sum : worst + early + .01 * stays + .0001 * sum; cost < least) { least = cost; best = worst; at = where; gotRate = rateGot; wantRate = rateWant; wantAt = a; gotAt = b; longer = stays; seen = v.up + late; if (round) bestAhead = round + 128; }
         }

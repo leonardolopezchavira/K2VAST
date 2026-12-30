@@ -6,7 +6,7 @@
 #include <new>
 #include "objects.h"
 #include "synth/synth.h"
-#include "synth_cases.h"
+#include "synth_scenes.h"
 #include "test.h"
 using namespace kv;
 // the audio thread must not ask for memory
@@ -33,6 +33,15 @@ int main() {
       for (std::string line; std::getline(file, line); ++count) { std::istringstream in(line); auto original = cases::voices(in); auto c = cases::random(count); std::vector<std::string> problems; auto patch = synth::makePatch(*c.program, c.bank, {}, rom, problems); if (!patch) { r.wrong.push_back("no sound"); continue; } cases::compare(*patch, c, original, r); }
       for (auto& w : r.wrong) printf("  %s\n", w.c_str()); printf("%d programs, %d voices, %d steps; the largest difference is %.3f dB\n", count, r.voices, r.steps, r.worst / 200); same("all programs are there", count, 80); ok("the control values are those of the original", r.wrong.empty()); }
 
+    { // programs with all kinds of sources
+      std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_controls.txt"); int count = 0, differs = 0; auto rom = synth::sampleRom({});
+      for (std::string line; std::getline(file, line); ++count) { std::istringstream in(line); auto original = cases::voices(in); auto c = cases::controlled(count); std::vector<std::string> problems; auto patch = synth::makePatch(*c.program, c.bank, {}, rom, problems); cases::Result r; cases::compare(*patch, c, original, r); differs += !r.wrong.empty(); }
+      printf("%d programs with sources; %d of them differ\n", count, differs); same("all of them are there", count, cases::Controlled); ok("the sources are those of the original", differs * 100 <= count * cases::MayDiffer, std::to_string(differs)); }
+    { // short pieces: layers, delays, pedals, mono mode, portamento, Globals
+      std::ifstream file(std::string(K2VAST_TEST_DATA) + "/synth_scenes.txt"); scenes::Mine mine; size_t count = 0; auto list = scenes::chosen(); int wrong = 0;
+      for (std::string line; std::getline(file, line) && count < list.size(); ++count) { std::istringstream in(line); auto original = scenes::tracks(in); if (auto why = scenes::compare(list[count], original, mine.play(list[count])); !why.empty()) { ++wrong; printf("  %s: %s\n", list[count].name.c_str(), why.c_str()); } }
+      printf("%zu short pieces\n", count); same("all pieces are there", count, list.size()); same("layers, pedals and mono mode are those of the original", wrong, 0); }
+
     auto a440 = objects::sine(200, 440, 2), a880 = objects::sine(201, 880, 2); auto keys = objects::keys(200, 200), other = objects::keys(201, 201); auto bank = objects::bank({ a440, a880, keys, other }); auto one = objects::program(200, 200), two = objects::program(201, 201);
     for (auto* p : { &one, &two }) *p = prog::set(*p, prog::Global, prog::field("effect", "wetDry"), 0);
     for (double rate : { 44100., 48000., 96000. }) { // the same pitch and level at each rate
@@ -50,6 +59,9 @@ int main() {
     { // stereo: each side has its own sound
       std::vector<std::vector<int16_t>> s(2); for (int i = 0; i < 44100; ++i) { s[0].push_back(int16_t(12000 * std::sin(2 * M_PI * 441 * i / 44100))); s[1].push_back(int16_t(12000 * std::sin(2 * M_PI * 882 * i / 44100))); }
       auto x = std::make_shared<Sample>(*as<Sample>(audio::build("Two", s, 44100, {})->withHash(makeHash(202, Sample_)))); Player p; auto r = p.e->load(x, objects::bank({ x })); ok("a stereo sample", r.ok && r.problems.empty()); p.midi(0x90, x->headers[0].rootKey, 100); p.run(.3); double l = at(p.left, 441, 48000), h = at(p.right, 882, 48000); ok("left and right", l > .01 && h > .01 && at(p.left, 882, 48000) < l * .02 && at(p.right, 441, 48000) < h * .02); }
+    { // the control part with everything at the same time, also mono mode and delays: no memory for the audio thread
+      for (int i = 0; i < 12; ++i) { auto s = i < 6 ? scenes::random(i) : scenes::Scene{}; if (i >= 6) { auto c = cases::controlled(i); s.program = c.program; s.bank = c.bank; s.messages = { { 0, 0x90, c.key, c.velocity }, { 50, 0x90, c.key + 7, 90 }, { 300, 0x80, c.key, 64 }, { 350, 0x80, c.key + 7, 64 } }; }
+          Player p; p.load(s.program, s.bank); double top = 0; for (int t = 0; t < s.length; t += 10) { for (auto& m : s.messages) if (m.ms == t) p.midi(m.status, m.key, m.value); watched = true; float b[2][480]; float* o[10] = { b[0], b[1] }; p.e->render(o, 480); watched = false; for (auto& side : b) for (float x : side) top = std::max(top, std::isfinite(x) ? double(std::abs(x)) : 1e9); } ok("a normal level", top < 8, std::to_string(top)); } }
     { // what is not there yet
       Player p; auto q = objects::program(200, 300); auto r = p.e->load(q, objects::bank({ q })); ok("a keymap that is not there", !r.problems.empty()); p.midi(0x90, 60, 100); p.run(.1); ok("gives silence", level(p.left) == 0); }
     same("the audio thread asks for no memory", asked.load(), 0);

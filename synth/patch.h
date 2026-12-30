@@ -43,6 +43,7 @@ struct Layer {
     struct Moves { int source = 0, second = 0, control = 0; double depth = 0, min = 0, max = 0; bool any() const { return (source && depth != 0) || (second && (min != 0 || max != 0)); } } pitch, level; // cents and units
     struct Speed { double adjust = 1, key = 1, velocity = 1, depth = 1; int source = 0; } speed[3]; // of the envelopes: attack, decay, release
     int fade = 0; bool fadeReverse = false; enum { Always, Never, KeyDown } bend = Always;
+    bool hasKey(int key) const { return key >= loKey && key <= hiKey; }
     bool plays(int key, int velocity) const { return key >= loKey && key <= hiKey && velocity >> 4 >= loVel && velocity >> 4 <= hiVel; }
 };
 /** what a voice does with a key. zone is nullptr if nothing sounds. It has one of the two envelopes. rings: until its end, also when the key is up */
