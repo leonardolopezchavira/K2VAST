@@ -62,6 +62,8 @@ inline Case controlled(int number) {
     for (int i = R(0, 6), ms = 10; i > 0; --i) { ms += 20 * R(1, 12); if (ms < c.held * 1000 - 30) c.events.push_back({ ms, std::array{ 1, 1, 74, 128, 129 }[size_t(R(0, 4))], R(0, 2) ? R(0, 127) : R(0, 1) * 127 }); }
     c.bank.erase(c.program->hash); c.program = p; c.bank[p->hash] = p; return c;
 }
+/** synth_test compares one of so many of them with the numbers in data/synth_functions.txt */
+constexpr size_t FunctionStep = 7;
 /** each function in each algorithm that allows it, with low, middle and high settings. The sound is a saw of 100 Hz, with harmonics in each third of an octave */
 inline std::vector<Case> functions() {
     std::vector<int16_t> saw; for (int i = 0; i < 44100; ++i) saw.push_back(int16_t((i % 441 - 220) * 100)); auto bank = objects::bank({ audio::build("Saw", { saw }, 44100, {})->withHash(makeHash(200, Sample_)), objects::keys(200, 200) });
@@ -100,7 +102,7 @@ inline void compare(const synth::Patch& patch, const Case& c, const Voices& orig
     using namespace synth; auto say = [&](const std::string& t) { r.wrong.push_back(c.name + ", key " + std::to_string(c.key) + ", velocity " + std::to_string(c.velocity) + ": " + t); };
     std::vector<Start> mine; auto& l = patch.layers.at(0); Channel begin; begin.noteOn(c.key, c.velocity); for (int i = 0; i < 60; ++i) begin.next(0);
     SharedControl sharing; sharing.start(patch, begin);
-    for (int s = 0; s < (l.stereo ? 2 : 1); ++s) if (auto x = patch.start(l, s, c.key, c.velocity, sourceAtStart(l, begin.values, l.altSource, c.key, c.velocity) >= .5); x.zone) mine.push_back(x);
+    for (int s = 0; s < (l.stereo ? 2 : 1); ++s) if (auto x = patch.start(l, s, c.key, c.velocity, sourceAtStart(l, begin.values, l.altSource, c.key, c.velocity) >= .5); x.zone && x.zone->size) mine.push_back(x); // a voice without a sample is not in the list of the original's voices
     begin.values[size_t(src::ChanCount)] = float(double(mine.size()) / 24); // the note counts at once
     auto fresh = [&](const Start& s) { VoiceControl v; v.start(patch, l, s, begin.values, c.key, c.velocity, c.key, 1); return v; };
     if (mine.empty() && original.size() == 1 && original[0].length <= 2) return; // for the sample "Silence", the original starts a voice that has no sound

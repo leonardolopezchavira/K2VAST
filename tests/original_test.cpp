@@ -1,6 +1,6 @@
 // Compares the new engine (synth/) with the original system: the control values, and the sound. It needs your own ROM files.
 // original_test <folder of the ROMs> <cache folder> [part of parts] [--write folder]
-// With --functions, it compares only the DSP functions whose name has this text in it ("," is in all).
+// With --functions, it compares only the DSP functions whose name has this text in it ("," is in all); with --controls, everything else.
 // With --write, it stores what the original does with the programs and the short pieces that have a sound of the test, for synth_test.
 #include <complex>
 #include <fstream>
@@ -8,6 +8,7 @@
 #include "player/chip_log.h"
 #include "player/host.h"
 #include "synth/synth.h"
+#include "bands.h"
 #include "synth_scenes.h"
 #include "test.h"
 using namespace kv; using player::ChipWrite;
@@ -56,28 +57,20 @@ cases::Voices noteOf(player::SoundEngine& original, std::vector<ChipWrite>& log,
     uint64_t up = log.empty() ? 0 : log.back().clock; midi(original, 0x80, x.key, 64); render(original, x.after, nullptr); auto o = voicesOf(log, up); midi(original, 0xb0, 120, 0); render(original, .1, nullptr); return o;
 }
 
-struct Difference { int hz = 0; std::vector<double> bands[2] /* dB, of the original and the new engine */; double third = 0 /* dB, in the worst third of an octave, the one at so many Hz */, rest = 0 /* dB: what is left when one is taken from the other */; };
-void fft(std::vector<std::complex<double>>& a) {
-    size_t n = a.size(); for (size_t i = 1, j = 0; i < n; ++i) { size_t b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) std::swap(a[i], a[j]); }
-    for (size_t len = 2; len <= n; len <<= 1) { auto w = std::polar(1., -2 * M_PI / double(len)); for (size_t i = 0; i < n; i += len) { std::complex<double> x = 1; for (size_t k = 0; k < len / 2; ++k, x *= w) { auto u = a[i + k], t = a[i + k + len / 2] * x; a[i + k] = u + t; a[i + k + len / 2] = u - t; } } }
-}
-std::vector<double> thirds(const std::vector<float>& s, size_t from, size_t count) { // with a short fade, so that the cut at the end is not heard in all of them
-    size_t n = 1; while (n < count) n *= 2; std::vector<std::complex<double>> a(n); for (size_t i = 0; i < count && from + i < s.size(); ++i) a[i] = s[from + i] * (.5 - .5 * std::cos(M_PI * std::min(1., double(count - 1 - i) / 2400))); fft(a);
-    std::vector<double> band(31); for (size_t k = 1; k < n / 2; ++k) { double hz = double(k) * Rate / double(n); int b = int(std::lround(3 * std::log2(hz / 1000))) + 17; if (b >= 0 && b < 31) band[size_t(b)] += std::norm(a[k]); } return band;
-}
+struct Difference { int hz = 0, louder = 0; size_t delay = 0; std::vector<double> bands[2] /* dB, of the original and the new engine */; double third = 0 /* dB, in the worst third of an octave, the one at so many Hz */, rest = 0 /* dB: what is left when one is taken from the other */; };
 Difference difference(const Take& original, const Take& mine, size_t n) {
     Difference d; auto power = [](const std::vector<float>& v) { double e = 0; for (float x : v) e += double(x) * x; return e; }; double left = power(original.side[0]), right = power(original.side[1]); int s = left > right ? 0 : 1;
     auto &a = original.side[s], &b = mine.side[s]; size_t delay = 0; n = std::min(n, b.size() - 2400); double least = 1e99; // the original needs up to 40 ms for a note
-    for (size_t x = 0; x < 2400; ++x) { double e = 0; for (size_t i = 0; i < n; i += i < 4800 ? 1 : 7) { double y = double(a[i + x]) - b[i]; e += y * y; } if (e < least) { least = e; delay = x; } }
+    for (size_t x = 0; x < 2400; ++x) { double e = 0; for (size_t i = 0; i < n; i += i < 4800 ? 1 : 7) { double y = double(a[i + x]) - b[i]; e += y * y; } if (e < least) { least = e; delay = x; } } d.delay = delay; d.louder = s;
     double e = 0, all = 1e-12; for (size_t i = 0; i < n; ++i) { double y = double(a[i + delay]) - b[i]; e += y * y; all += double(a[i + delay]) * a[i + delay]; } d.rest = 10 * std::log10(e / all + 1e-12);
-    double top = 0; for (int side : { s, 1 - s }) { auto x = thirds(original.side[side], delay, n), y = thirds(mine.side[side], 0, n); top = std::max(top, *std::max_element(x.begin(), x.end())); for (auto [v, to] : { std::pair{ &x, &d.bands[0] }, { &y, &d.bands[1] } }) for (double z : *v) to->push_back(10 * std::log10(std::max(z, top * 1e-4))); for (size_t i = 0; i < x.size(); ++i) if (x[i] > top * 1e-4) if (double e = std::abs(10 * std::log10((y[i] + 1e-15) / x[i])); e > d.third) { d.third = e; d.hz = int(1000 * std::exp2((double(i) - 17) / 3)); }
+    double top = 0; for (int side : { s, 1 - s }) { auto x = bands::thirds(original.side[side], delay, n), y = bands::thirds(mine.side[side], 0, n); top = std::max(top, *std::max_element(x.begin(), x.end())); for (auto [v, to] : { std::pair{ &x, &d.bands[0] }, { &y, &d.bands[1] } }) for (double z : *v) to->push_back(10 * std::log10(std::max(z, top * 1e-4))); for (size_t i = 0; i < x.size(); ++i) if (x[i] > top * 1e-4) if (double e = std::abs(10 * std::log10((y[i] + 1e-15) / x[i])); e > d.third) { d.third = e; d.hz = int(1000 * std::exp2((double(i) - 17) / 3)); }
         if (std::getenv("SHOW")) { for (auto* v : { &x, &y }) { printf("   "); for (double z : *v) printf(" %.1f", 10 * std::log10(z + 1e-15)); printf("\n"); } } }
     return d;
 }
 }
 int main(int c, char** v) {
     if (c < 3) { printf("original_test <folder of the ROMs> <cache folder> [part of parts] [--write folder]\n"); return 2; }
-    int part = 0, parts = 1; std::string write, only; for (int i = 3; i < c; ++i) if (std::string(v[i]) == "--write" && i + 1 < c) write = v[++i]; else if (std::string(v[i]) == "--functions" && i + 1 < c) only = v[++i]; else if (i + 2 < c && std::string(v[i + 1]) == "of") { part = std::stoi(v[i]) - 1; parts = std::stoi(v[i + 2]); i += 2; }
+    int part = 0, parts = 1; std::string write, only; bool controlsOnly = false; for (int i = 3; i < c; ++i) if (std::string(v[i]) == "--write" && i + 1 < c) write = v[++i]; else if (std::string(v[i]) == "--functions" && i + 1 < c) only = v[++i]; else if (std::string(v[i]) == "--controls") controlsOnly = true; else if (i + 2 < c && std::string(v[i + 1]) == "of") { part = std::stoi(v[i]) - 1; parts = std::stoi(v[i + 2]); i += 2; }
     auto roms = player::findRoms(v[1]); auto versions = roms.versions(); if (std::count(versions.begin(), versions.end(), "3.87C-6.0")) roms.use("3.87C-6.0");
     auto cache = std::filesystem::path(v[2]) / ("factory-" + roms.version() + ".nv"); Bytes memory; if (std::filesystem::exists(cache)) memory = library::readFileBytes(cache); else { memory = player::factoryMemory(roms); std::filesystem::create_directories(v[2]); library::writeFileBytes(cache, memory); }
     auto factory = player::setupObjects(roms); auto rom = synth::sampleRom(roms.files()); auto original = player::makeK2000Engine(roms, memory), mine = synth::makeSynth(roms.files(), factory);
@@ -113,7 +106,7 @@ int main(int c, char** v) {
         for (auto* e : { original.get(), mine.get() }) midi(*e, 0xb0, 120, 0);
         render(*original, .2, nullptr); render(*mine, 1, nullptr); // until the filter that removes the direct current is quiet too
     }
-    if (write.empty()) { // the sound of each DSP function
+    if (write.empty() && !controlsOnly) { // the sound of each DSP function
         auto list = cases::functions(); int wrong = 0, count = 0; double most = 0;
         for (size_t i = 0; i < list.size(); ++i) if (int(i) % parts == part) {
             auto& x = list[i]; if (x.name.find(only) == std::string::npos) continue;
@@ -148,5 +141,19 @@ int main(int c, char** v) {
       printf("%d short pieces\n", count); same("layers, pedals and mono mode are those of the original", wrong, 0); }
     printf("%d voices, %d steps; the largest difference of a level is %.3f dB; %d segments are 20 ms longer in the original\n", r.voices, r.steps, r.worst / 200, r.longer);
     ok("the control values are those of the original", r.wrong.empty()); if (write.empty()) { printf("%d notes; at most %.2f dB in a third of an octave; for %d of them, the difference is more than 40 dB below the sound\n", sounds, third, close); ok("the sound is that of the original", bad == 0); }
+    if (!write.empty()) { // some of the functions for synth_test: the range of each third of an octave over a few notes, in tenths of a dB. No sound is written
+        std::ofstream to(write + "/synth_functions.txt"); auto list = cases::functions(); player::recordChips(*original, [](const ChipWrite&) {});
+        for (size_t i = 0; i < list.size(); i += cases::FunctionStep) {
+            auto& x = list[i]; std::vector<double> low, high; original->load(x.program, x.bank); mine->load(x.program, x.bank); render(*original, .5, nullptr); int louder = 0;
+            for (int n = 0; n < 8; ++n) {
+                Take t[2]; for (int k : { 0, 1 }) { auto& e = k ? *mine : *original; midi(e, 0x90, x.key, 100); render(e, x.held, &t[k]); midi(e, 0x80, x.key, 64); render(e, .1, &t[k]); midi(e, 0xb0, 120, 0); render(e, .25 + .0373 * (n * 7 % 9), nullptr); }
+                size_t count = size_t(x.held * Rate) - 2400; auto d = difference(t[0], t[1], count); if (!n) louder = d.louder; auto b = bands::ofBoth(t[0].side[louder], t[0].side[1 - louder], d.delay, count);
+                if (!n) low = high = b; else for (size_t k = 0; k < b.size(); ++k) { low[k] = std::min(low[k], b[k]); high[k] = std::max(high[k], b[k]); }
+            }
+            double range = 0; for (size_t k = 0; k < low.size(); ++k) range = std::max(range, high[k] - low[k]);
+            if (range > 2) continue; // it depends on the phase of an oscillator: only the comparison above tells something about it
+            to << i << ' ' << louder; for (size_t k = 0; k < low.size(); ++k) to << ' ' << std::lround(low[k] * 10) << ' ' << std::lround((high[k] - low[k]) * 10); to << '\n';
+        }
+    }
     return failures != 0;
 }

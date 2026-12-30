@@ -19,7 +19,7 @@ constexpr float Full = .25f;                   // the main output with the volum
 
 struct Voice {
     Patch* patch = nullptr; const Layer* layer = nullptr; SamplePlayer player; VoiceControl control; int key = 0, fade = -1; uint64_t age = 0;
-    int frame = FramesPerStep, rate = 0; Dsp dsp; struct Out { int pair = 0; float side[2] = {}; } outs[2];
+    int frame = FramesPerStep, rate = 0, wait = 0 /* frames until it begins */; Dsp dsp; struct Out { int pair = 0; float side[2] = {}; } outs[2];
     static std::array<int32_t, 4> fine(const VoiceControl::Codes& c) { return { c[0] * 4096, c[1] * 4096, c[2] * 4096, c[3] * 4096 }; }
     bool counts() const { return patch && fade < 0; }
 
@@ -31,7 +31,8 @@ struct Voice {
     }
     /** false: the voice is free again */
     template <class Tell> bool render(float (*out)[Resampler::Channels], int frames, const Channel& c, Tell&& tell) {
-        for (int done = 0; done < frames;) {
+        int before = std::min(wait, frames); wait -= before; if (before && fade >= 0) return false; // nothing of it was heard yet
+        for (int done = before; done < frames;) {
             if (frame == FramesPerStep) { auto s = control.next(c); if (s.stop) return false; if (fade < 0) tell(done, s.level(), s.rate); dsp.go(fine(s.codes)); frame = 0; if (s.range) player.change(*s.range, rate = s.rate); else if (s.rate != rate) player.glide(rate = s.rate); }
             int n = std::min({ frames - done, FramesPerStep - frame, Piece }); float x[Piece]; player.render(x, n);
             for (int i = 0; i < n; ++i) x[i] *= SampleLevel;
@@ -125,19 +126,21 @@ private:
     /** With portamento, the layers and the samples are those of the key where the pitch starts */
     void trigger(int key, int velocity, bool keyUp) {
         int place = current_->mono && glides_ && !keyUp ? int(glideFrom_) : key;
+        int count = 0; // the K2000 gives new voices to its chips every 2 ms, and has one or two layers ready each time. So layers with almost the same sound do not begin together
         for (auto& l : current_->layers) {
             if (l.atKeyUp != keyUp || !hears(l, place, velocity)) continue;
             double x = sourceAtStart(l, channel_.values, l.delaySource, key, velocity), seconds = l.minDelay + (l.maxDelay - l.minDelay) * x;
-            bool down = !keyUp || (current_->mono && keys_); double from = keyUp ? key : glideFrom_; Later n{ &l, key, velocity, std::lround(seconds * 48000), down, from, 0, keyUp ? velocity : 64 }; if (seconds < .0005) begin(n);
+            bool down = !keyUp || (current_->mono && keys_); double from = keyUp ? key : glideFrom_; Later n{ &l, key, velocity, std::lround(seconds * 48000), down, from, 0, keyUp ? velocity : 64 }; int k = count++; if (seconds < .0005) begin(n, (k + 1) / 2 * 96 + (k > 0 && k % 2 == 0 ? 3 : 0));
             else if (down || stays(n)) for (auto& w : waiting_) if (!w.layer) { w = n; break; }
             if (l.opaque) break;
         }
     }
-    void begin(const Later& n) {
+    /** wait: frames until the sound begins */
+    void begin(const Later& n, int wait = 0) {
         auto& l = *n.layer; int key = n.key, velocity = n.velocity; int sides = l.stereo ? 2 : 1; bool alt = sourceAtStart(l, channel_.values, l.altSource, key, velocity) >= .5, glide = current_->mono && glides_ && n.down;
         channel_.values[src::ChanCount] = float(std::min(1., (sounding() + sides) / 24.)); // the new voices count at once
         for (int side = 0; side < sides; ++side) if (auto s = current_->start(l, side, glide ? int(n.from) : key, velocity, alt); s.zone) {
-            auto& v = place(); v.start(current_, l, s, channel_, key, velocity, glide ? n.from : key, ++age_); tell(v, 0, Shown::Starts, v.control.firstLevel(), v.rate); current_->users.fetch_add(1, std::memory_order_relaxed);
+            auto& v = place(); v.start(current_, l, s, channel_, key, velocity, glide ? n.from : key, ++age_); v.wait = wait; tell(v, 0, Shown::Starts, v.control.firstLevel(), v.rate); current_->users.fetch_add(1, std::memory_order_relaxed);
             if (glideRate_ != current_->glideRate) v.control.moveTo(key, 0, glideStep(glideRate_));
             if (current_->mono && (monoKey_ != key || (glide && place_ != n.from))) v.control.moveTo(monoKey_, n.moved, glides_ ? glideStep(glideRate_) : 0, place_); // another key came during the delay
             for (auto p : { VoiceControl::SostenutoPedal, VoiceControl::FreezePedal }) if (n.held & p) v.control.pedal(p, true);
