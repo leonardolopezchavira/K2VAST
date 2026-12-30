@@ -27,7 +27,8 @@ cases::Voices voicesOf(const std::vector<ChipWrite>& log, uint64_t keyUp) {
         uint32_t chip = w.address >> 16, a = w.address & 0xffff; if (w.address == ChipWrite::Effects || a >= 24 * 32) continue;
         now[w.address] = w.value; int n = int(a / 32), at = int(a & 31); auto word = [&](int voice, int reg) { uint32_t b = ChipWrite::Samples + uint32_t(voice * 32 + reg); return now[b] << 16 | now[b + 2]; };
         if (chip == ChipWrite::Samples >> 16 && at == 0x16 && (w.value & 1) && !on[n]) for (int k = n; k <= n + (w.value & 0x20 ? 1 : 0); ++k) { // a stereo layer starts two voices with one write
-            auto& x = v[k]; uint32_t d = ChipWrite::Dsp2 + uint32_t(k * 32); on[k] = true; x.length = word(k, 4) - word(k, 0); x.loop = word(k, 4) - word(k, 8); x.mode = w.value >> 1 & 3; x.out = now[d + 0x16]; x.first = level(now[d + 0x12]); x.rate = now[ChipWrite::Samples + uint32_t(k * 32 + 0x12)]; x.levels = { level(now[d + 0x10]) }; if (!word(k, 4)) v.erase(k); }
+            auto& x = v[k]; uint32_t d = ChipWrite::Dsp2 + uint32_t(k * 32); on[k] = true; x.length = word(k, 4) - word(k, 0); x.loop = word(k, 4) - word(k, 8); x.mode = w.value >> 1 & 3; x.out = now[d + 0x16]; x.first = level(now[d + 0x12]); x.rate = now[ChipWrite::Samples + uint32_t(k * 32 + 0x12)]; x.rates = { x.rate }; x.levels = { level(now[d + 0x10]) }; if (!word(k, 4)) v.erase(k); }
+        else if (chip == ChipWrite::Samples >> 16 && at == 0x12 && on[n] && v.count(n)) { if (v[n].levels.back() != synth::CodeOff) v[n].rates.push_back(w.value); }
         else if (chip == ChipWrite::Dsp2 >> 16 && at == 0x10 && on[n] && v.count(n)) { auto& x = v[n]; if (w.clock > keyUp && x.up == 1 << 20) x.up = int(x.levels.size()) - 1; if (x.levels.back() != synth::CodeOff) x.levels.push_back(level(w.value)); }
     }
     cases::Voices out; for (auto& [_, x] : v) out.push_back(x); return out;

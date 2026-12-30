@@ -39,7 +39,7 @@ SampleRom sampleRom(const std::map<std::string, Bytes>& files) {
 
 // ---------------------------------------------------------------- the program
 namespace {
-constexpr int None = 62, Amp = 1, SwitchOn = 127; // functions, and the control source that is always on
+constexpr int None = 62, Amp = 1; // functions
 NaturalEnvelope natural(const Bytes& tail, int at) {
     NaturalEnvelope e; bool held = false;
     for (size_t i = size_t(std::max(at, 0)); at >= 0 && i + 4 <= tail.size() && e.parts.size() < 64; i += 4) {
@@ -89,6 +89,26 @@ struct Maker {
         }
         return t;
     }
+    static int ticks(double seconds) { return seconds > 0 ? std::max(1, int(std::lround(seconds / TickSeconds))) : 0; }
+    static EnvelopeSettings envelope(const Program& p, int n, int which) {
+        EnvelopeSettings s; auto& e = prog::envelope(which); bool amp = which == prog::AMPENV;
+        for (size_t i = 0; i < 7; ++i) {
+            int level = e.points[i].level ? prog::get(p, n, *e.points[i].level) : 0;
+            s.points[i] = { !amp ? level / 100. : e.points[i].level ? percentUnits(level) : Silence, ticks(prog::scale(e.points[i].time.scale).num(prog::get(p, n, e.points[i].time)).value_or(0)) };
+        }
+        int loop = prog::get(p, n, e.loop); s.loopTo = loop & 3; s.bothWays = loop & 4; s.repeats = prog::get(p, n, e.count); return s;
+    }
+    /** layer: prog::Global for those that all layers share */
+    static ModSettings mods(const Program& p, int layer) {
+        ModSettings s;
+        for (auto& m : prog::modulators(layer == prog::Global)) {
+            auto get = [&](const char* id) { for (auto& f : m.fields) if (f.id == id) return prog::get(p, layer, f); return 0; }; auto shown = [&](const char* id, const char* scale) { return prog::scale(scale).num(get(id)).value_or(0); }; int i = m.tag & 3;
+            if (m.tag < 20) s.asr[i] = { get("trigger"), get("mode"), ticks(shown("delay", "time")), ticks(shown("attack", "time")), ticks(shown("release", "time")) };
+            else if (m.tag < 24) s.lfo[i] = { get("shape"), shown("minRate", "lfoRate"), shown("maxRate", "lfoRate"), get("rateCtl"), get("phase") / 4. };
+            else s.fun[i] = { get("fun"), get("a"), get("b") };
+        }
+        return s;
+    }
     std::optional<Layer> layer(const Program& p, int n) {
         auto get = [&](const char* group, const char* id) { return prog::get(p, n, prog::field(group, id)); };
         auto shown = [&](const char* group, const char* id) { auto& f = prog::field(group, id); int v = prog::get(p, n, f); return f.scale.empty() ? double(v) : prog::scale(f.scale).num(v).value_or(0); };
@@ -98,7 +118,7 @@ struct Maker {
         Layer l; l.loKey = get("range", "loKey"); l.hiKey = get("range", "hiKey");
         l.stereo = get("keymap", "stereo"); l.keys[0] = keys(get("keymap", "keymap"), p.name); if (l.stereo) l.keys[1] = keys(get("keymap", "keymap2"), p.name);
         l.transpose = get("keymap", "transpose"); l.timbre = get("keymap", "timbre"); l.keymapKeyTrack = int(shown("keymap", "kmKeyTrack")); l.keymapVelTrack = int(shown("keymap", "kmVelTrack"));
-        l.playback = Playback(get("keymap", "playback") & 3); int alt = get("keymap", "altSwitch"); l.alt = alt == SwitchOn; if (alt && !l.alt) not_("the switch of the alternate start by a controller");
+        l.playback = Playback(get("keymap", "playback") & 3); l.altSource = get("keymap", "altSwitch");
         l.coarse = get("pitch", "coarse"); l.fine = get("pitch", "fine"); l.fineHz = get("pitch", "fineHz") / 10.; l.keyTrack = int(shown("pitch", "keyTrack")); l.velTrack = int(shown("pitch", "velTrack"));
 
         bool amp = false;
@@ -107,16 +127,18 @@ struct Maker {
         l.adjust = 200 * value(0); l.levelKeyTrack = 4 * value(1); l.levelVelTrack = 200 * value(2); l.pad = value(9);
         auto out = prog::outputFields(4); auto o = [&](size_t i) { return prog::get(p, n, out[i]); }; l.pair = o(0) & 3; l.pan[0] = o(1); l.pan[1] = o(2); l.panMode = o(3); l.gain = o(4);
 
-        l.natural = prog::get(p, n, prog::ampModeField()) != 0; auto& e = prog::envelope(prog::AMPENV);
-        for (size_t i = 0; i < 7; ++i) {
-            double s = prog::scale(e.points[i].time.scale).num(prog::get(p, n, e.points[i].time)).value_or(0);
-            l.envelope.points[i] = { e.points[i].level ? percentUnits(prog::get(p, n, *e.points[i].level)) : Silence, s > 0 ? std::max(1, int(std::lround(s / TickSeconds))) : 0 };
+        l.natural = prog::get(p, n, prog::ampModeField()) != 0; l.envelope = envelope(p, n, prog::AMPENV); l.env2 = envelope(p, n, prog::ENV2); l.env3 = envelope(p, n, prog::ENV3); l.mods = mods(p, n);
+        size_t k = 0; for (const char* part : { "attack", "decay", "release" }) {
+            auto& s = l.speed[k]; auto value = [&](const char* name) { for (auto& f : prog::envctlGroups()[k].fields) if (f.id == std::string(part) + name) return f.kind == prog::Kind::Source ? prog::get(p, n, f) : prog::scale(f.scale).num(prog::get(p, n, f)).value_or(1); return 1.; };
+            s.adjust = value("Adjust"); s.key = value("Key"); s.velocity = value("Vel"); s.source = int(value("Src")); s.depth = value("Depth"); ++k;
         }
-        int loop = prog::get(p, n, e.loop); l.envelope.loopTo = loop & 3; l.envelope.bothWays = loop & 4; l.envelope.repeats = prog::get(p, n, e.count);
-
-        for (const char* g : { "pitch" }) if ((get(g, "src1") && get(g, "depth")) || (get(g, "src2") && (get(g, "minDepth") || get(g, "maxDepth")))) not_("control sources");
-        if ((value(3) && value(4)) || (value(5) && (value(7) || value(8)))) not_("control sources");
-        for (auto& g : prog::envctlGroups()) for (auto& f : g.fields) if (prog::get(p, n, f) && f.kind != prog::Kind::Source) not_("envelope control");
+        l.pitch = { get("pitch", "src1"), get("pitch", "src2"), get("pitch", "depthCtl"), shown("pitch", "depth"), shown("pitch", "minDepth"), shown("pitch", "maxDepth") };
+        l.level = { value(3), value(5), value(6), 200. * value(4), 200. * value(7), 200. * value(8) };
+        l.fade = get("crossfade", "xfade"); l.fadeReverse = get("crossfade", "xfadeSense");
+        l.loVel = get("range", "loVel"); l.hiVel = 7 - get("range", "hiVel"); l.enable = get("enable", "enable"); l.enableReverse = !get("enable", "enableSense"); l.enableMin = get("enable", "enableMin"); l.enableMax = get("enable", "enableMax");
+        l.atKeyUp = get("playing", "trigger"); l.opaque = get("playing", "opaque"); l.delaySource = get("playing", "delaySrc"); l.minDelay = shown("playing", "minDelay"); l.maxDelay = shown("playing", "maxDelay"); l.bend = decltype(l.bend)(get("playing", "bendMode"));
+        l.obeysSustain = !get("pedals", "susPedal"); l.obeysSostenuto = !get("pedals", "sosPedal"); l.obeysFreeze = !get("pedals", "frzPedal"); l.ignoresRelease = get("pedals", "ignRelease"); l.throughAttack = get("pedals", "throughAttack"); l.untilDecay = get("pedals", "untilDecay");
+        for (int i : { 0, 1 }) { auto s = std::to_string(i + 1); l.trigLevel[i] = get("vtrig", ("vtrig" + s).c_str()); l.trigReverse[i] = get("vtrig", ("vtrigSense" + s).c_str()); }
         return l;
     }
 };
@@ -124,28 +146,28 @@ struct Maker {
 std::shared_ptr<Patch> makePatch(const Program& p, const Objects& bank, const Objects& builtIn, const SampleRom& rom, std::vector<std::string>& problems) {
     if (auto why = prog::whyNotEditable(p); !why.empty()) { problems.push_back(why); return nullptr; }
     auto patch = std::make_shared<Patch>(); Maker m{ *patch, bank, builtIn, rom, problems, {} };
-    if (p.layers() > 1) m.say("The new engine plays only one layer yet, and \"" + p.name + "\" has " + std::to_string(p.layers()) + ".");
     if (prog::get(p, prog::Global, prog::field("effect", "wetDry"))) m.say("The new engine does not have the effect yet, so \"" + p.name + "\" plays without it.");
-    if (p.layers()) if (auto l = m.layer(p, 0)) patch->layers.push_back(std::move(*l));
+    for (int n = 0; n < p.layers(); ++n) if (auto l = m.layer(p, n)) patch->layers.push_back(std::move(*l));
+    auto common = [&](const char* id) { return prog::get(p, prog::Global, prog::field("common", id)); }; auto shown = [&](const char* id) { return prog::scale(prog::field("common", id).scale).num(common(id)).value_or(0); };
+    patch->bend = shown("bendRange"); patch->glideRate = shown("portaRate"); patch->mono = common("mono"); patch->legato = !common("legato"); patch->glides = common("porta"); patch->glidesAtStart = !common("attackPorta"); patch->shares = common("globals");
+    if (patch->shares) patch->shared = Maker::mods(p, prog::Global);
     if (patch->layers.empty()) return nullptr;
     return patch;
 }
 
 // ---------------------------------------------------------------- a note
-Start Patch::start(const Layer& l, int side, int key, int velocity) const {
-    Start s; if (key < l.loKey || key > l.hiKey || !l.keys[side] || (side && !l.stereo)) return s;
+namespace {
+int byVelocity(int cents, int velocity) { return int(std::floor(cents * (2. * velocity / 127 - 1))); }
+}
+Start Patch::start(const Layer& l, int side, int key, int velocity, bool atAlt) const {
+    Start s; s.side = side; if (!l.keys[side] || (side && !l.stereo)) return s;
     // The tracking of the keymap moves the key that finds the sample. The pitch goes on in cents
-    auto byVelocity = [&](int cents) { return int(std::floor(cents * (2. * velocity / 127 - 1))); };
-    int moved = 6000 + l.keymapKeyTrack * (key - 60) + byVelocity(l.keymapVelTrack), place = int(std::floor(moved / 100.)) + l.transpose - l.timbre;
+    int moved = 6000 + l.keymapKeyTrack * (key - 60) + byVelocity(l.keymapVelTrack, velocity), place = int(std::floor(moved / 100.)) + l.transpose - l.timbre;
     auto& k = (*l.keys[side])[size_t(velocity >> 4)][size_t(std::clamp(place - keymap::FirstNote, 0, 127))]; if (k.zone[side] < 0) return s;
-    auto& z = zones[size_t(k.zone[side])]; bool ahead = l.playback == Playback::Normal || l.playback == Playback::Noise, alt = l.alt && z.alt != z.start && ahead;
-    s.zone = &z; auto& r = s.range; r.data = z.data; r.size = z.size; r.mode = l.playback; r.start = l.alt ? z.alt : z.start; r.end = z.end; r.loop = z.loop;
+    auto& z = zones[size_t(k.zone[side])]; bool ahead = l.playback == Playback::Normal || l.playback == Playback::Noise, alt = atAlt && z.alt != z.start && ahead;
+    s.zone = &z; auto& r = s.range; r.data = z.data; r.size = z.size; r.mode = l.playback; r.start = atAlt ? z.alt : z.start; r.end = z.end; r.loop = z.loop;
     if (l.playback == Playback::Reverse) { r.loop = r.start; r.start = z.end; } else if (l.playback == Playback::BothWays) r.loop = r.start;
-    s.cents = moved + 100 * (l.transpose + l.coarse) + l.fine + k.tuning + l.keyTrack * (key - 60) + byVelocity(l.velTrack);
-    // so many Hz are not the same number of cents at each pitch. The K2000 allows up to 19 cents
-    if (l.fineHz != 0) s.cents += int(std::clamp(1200 * std::log2(std::max(.01, 1 + l.fineHz / (523.2511 * std::exp2((s.cents - 6000) / 1200.)))), -19., 19.));
-    s.cents -= z.maxPitch;
-    s.units = l.adjust + std::trunc(l.levelVelTrack * (velocity - 127) / 127) + l.levelKeyTrack * (key - 60) + 100 * k.volume + (alt && l.natural ? z.altVolume : ahead ? z.volume : 0); // backward, the K2000 leaves the volume of the sample out
+    s.tuning = k.tuning; s.volume = 100 * k.volume + (alt && l.natural ? z.altVolume : ahead ? z.volume : 0); // backward, the K2000 leaves the volume of the sample out
     // Backward, the K2000 cannot follow the envelope of the sample either: the sound is there while the key is down
     static const EnvelopeSettings gate; // full level, no times
     if (!l.natural) s.own = &l.envelope; else if (!ahead) s.own = &gate; else { s.natural = &(alt ? z.altEnvelope : z.envelope); s.rings = z.rings; }
@@ -153,4 +175,11 @@ Start Patch::start(const Layer& l, int side, int key, int velocity) const {
     s.pan = std::clamp(l.pan[side] + (l.panMode == 2 ? fromKey : l.panMode == 3 ? other : 0), -7, 7);
     return s;
 }
+int centsOf(const Layer& l, const Start& s, double key, int velocity) {
+    int cents = 6000 + int(std::floor((l.keymapKeyTrack + l.keyTrack) * (key - 60) + 1e-6)) + byVelocity(l.keymapVelTrack, velocity) + byVelocity(l.velTrack, velocity) + 100 * (l.transpose + l.coarse) + l.fine + s.tuning;
+    // so many Hz are not the same number of cents at each pitch. The K2000 allows up to 19 cents
+    if (l.fineHz != 0) cents += int(std::clamp(1200 * std::log2(std::max(.01, 1 + l.fineHz / (523.2511 * std::exp2((cents - 6000) / 1200.)))), -19., 19.));
+    return cents - s.zone->maxPitch;
+}
+double unitsOf(const Layer& l, const Start& s, double key, int velocity) { return l.adjust + std::trunc(l.levelVelTrack * (velocity - 127) / 127) + l.levelKeyTrack * (key - 60) + s.volume; }
 }

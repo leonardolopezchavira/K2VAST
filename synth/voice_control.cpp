@@ -1,0 +1,88 @@
+#include "voice_control.h"
+#include <algorithm>
+#include <cmath>
+
+namespace kv::synth {
+namespace {
+/** what a crossfade takes away for a value from 0 to 1, in units. It is near a quarter of a cosine; the K2000 makes it in steps */
+double fadeUnits(double x) {
+    static constexpr int16_t units[] = {
+        0, 0, 0, 1, 3, 4, 4, 6, 7, 9, 12, 13, 17, 20, 23, 28, 29, 35, 39, 43, 49, 51,
+        59, 64, 69, 76, 79, 89, 95, 103, 110, 114, 126, 135, 144, 154, 158, 172, 182, 194, 204, 210, 227, 240,
+        251, 264, 271, 291, 305, 320, 336, 344, 366, 383, 401, 420, 429, 456, 476, 497, 519, 530, 563, 588, 611, 638,
+        651, 689, 715, 742, 771, 786, 827, 857, 888, 919, 934, 983, 1016, 1050, 1083, 1101, 1155, 1193, 1229, 1270, 1290, 1331,
+        1392, 1436, 1481, 1505, 1574, 1623, 1674, 1727, 1752, 1834, 1892, 1953, 2013, 2045, 2145, 2216, 2285, 2362, 2403, 2522, 2612, 2706,
+        2805, 2855, 3017, 3137, 3267, 3398, 3473, 3717, 3901, 4094, 4327, 4456, 4915, 5279, 5777, 6479, 7017, 12478 };
+    double at = std::clamp(x, 0., 1.) * 127; int i = std::min(126, int(at)); return -(units[i] + (units[i + 1] - units[i]) * (at - i));
+}
+float key128(double key) { return float(std::clamp(key, 0., 127.) / 128); }
+}
+void VoiceControl::start(const Patch& p, const Layer& l, const Start& s, const SourceValues& channel, int key, int velocity, double glideFrom, uint32_t seed) {
+    *this = {}; shared_ = p.shares; bend_ = p.bend; glideStep_ = p.glideRate * TickSeconds; random_.state = uint16_t(seed >> 8 | 1); layer_ = &l; start_ = s; note_ = key; target_ = key; glide_ = glideFrom; velocity_ = velocity; auto& v = values_; auto set = [&](int source, double x) { v[size_t(source)] = float(x); };
+    std::copy(channel.begin(), channel.end(), v.begin()); for (int i = src::NoteState; i <= src::ReleaseState; ++i) v[size_t(i)] = 0;
+    set(src::NoteState, 1); set(src::KeyState, 1); set(src::AttackState, 1); set(src::PlayRate, 1);
+    if (s.own) env_[0].start(*s.own); else env_[0].start(*s.natural); env_[1].start(l.env2, true); env_[2].start(l.env3, true);
+    read(channel); mods_.start(l.mods, values_, shared_ ? Mods::All & ~Mods::Shared : Mods::All); set(src::Env2, env_[1].level()); set(src::Env3, env_[2].level()); // the FUNs do not see them in this first tick
+    now_ = was_ = code(); rateNow_ = rateWas_ = pitch(); env_[0].next(speeds(), rateNow_ / 32768.); publish(); now_ = code();
+}
+/** the values of the channel, and those that come from the key */
+void VoiceControl::read(const SourceValues& channel) {
+    auto &v = values_; auto set = [&](int source, double x) { v[size_t(source)] = float(x); };
+    std::copy(channel.begin(), channel.begin() + src::NoteState, v.begin()); std::copy(channel.begin() + src::GKeyNum, channel.begin() + src::GHighKey + 1, v.begin() + src::GKeyNum);
+    double k = velocity_ / 127.; set(src::KeyNum, key128(glide_)); set(src::BiKeyNum, std::clamp((glide_ - 60) / 128, -1., 1.)); set(src::AttVel, k); set(src::InvAttVel, 1 - k); set(src::BiAttVel, 2 * k - 1);
+    for (int i : { 0, 1 }) set(src::VTrig1 + i, (velocity_ >> 4 >= layer_->trigLevel[i]) != layer_->trigReverse[i]);
+    if (shared_) { set(src::Asr2, v[src::GAsr2]); set(src::Fun2, v[src::GFun2]); set(src::Lfo2, v[src::GLfo2]); set(src::Lfo2Phase, v[src::GLfo2Phase]); set(src::Fun4, v[src::GFun4]); }
+}
+/** what the envelopes are now, for the FUNs of the next tick */
+void VoiceControl::publish() {
+    auto set = [&](int source, double x) { values_[size_t(source)] = float(std::clamp(x, -1., 1.)); };
+    set(src::AmpEnv, std::max(0., 1 + env_[0].level() / 16384)); set(src::Env2, env_[1].level()); set(src::Env3, env_[2].level()); set(src::LoopState, env_[0].decays());
+}
+namespace { double moves(const Layer::Moves& m, const SourceValues& v) { return std::floor(m.depth * v[size_t(m.source)]) + std::floor((m.min + (m.max - m.min) * v[size_t(m.control)]) * v[size_t(m.second)]); } }
+int VoiceControl::code() const {
+    auto& l = *layer_; double units = env_[0].level() + unitsOf(l, start_, glide_, velocity_) + sideUnits(start_.pan) + moves(l.level, values_);
+    if (l.fade) { double x = values_[size_t(l.fade)]; units += fadeUnits(l.fadeReverse ? 1 - x : std::abs(x)); }
+    return levelCode(units);
+}
+int VoiceControl::pitch() const {
+    auto& l = *layer_; double cents = centsOf(l, start_, glide_, velocity_) + moves(l.pitch, values_); if (l.bend == Layer::Always || (l.bend == Layer::KeyDown && key_)) bent_ = std::floor(bend_ * values_[src::PWheel]);
+    return rateCode(int(cents + bent_));
+}
+EnvelopeSpeeds VoiceControl::speeds() const {
+    EnvelopeSpeeds s; for (size_t i = 0; i < 3; ++i) { auto& x = layer_->speed[i]; s[i] = x.adjust * std::pow(x.key, (glide_ - 60) / 64) * std::pow(x.velocity, velocity_ / 127.) * std::pow(x.depth, values_[size_t(x.source)]); }
+    return s;
+}
+void VoiceControl::tick(const Channel& c) {
+    ++ticks_; if (glide_ != target_) glide_ = glide_ < target_ ? std::min(target_, glide_ + glideStep_) : std::max(target_, glide_ - glideStep_);
+    read(c.values); auto set = [&](int source, double x) { values_[size_t(source)] = float(x); };
+    set(src::KeyState, key_); set(src::NoteState, key_ || held_); set(src::PPress, c.keyPressure(note_)); set(src::BiPPress, 2 * c.keyPressure(note_) - 1);
+    set(src::RandV1, random_.next()); set(src::RandV2, (1 + random_.next()) / 10); set(src::PlayRate, std::min(1., rateNow_ / 65536.));
+    mods_.next(layer_->mods, values_, shared_ ? Mods::All & ~Mods::Shared : Mods::All);
+    auto speed = speeds_ = speeds(); if (since_ >= 0) ++since_;
+    if (!frozen_ && (since_ != 1 || !start_.own)) env_[0].next(speed, rateNow_ / 32768.); // the first tick after the key is up stands still
+    if (ticks_ == 1) for (int i : { 1, 2 }) env_[i].prepare(speed); else if (!frozen_ && since_ != 1) for (int i : { 1, 2 }) env_[i].next(speed);
+    publish(); set(src::AttackState, 0); set(src::ReleaseState, fallen_);
+}
+void VoiceControl::keyUp(int velocity) { if (!key_) return; key_ = false; values_[src::RelVel] = float(velocity) / 127; settle(); }
+void VoiceControl::pedal(Pedal p, bool down) {
+    auto& l = *layer_; if (p == SustainPedal ? !l.obeysSustain : p == SostenutoPedal ? !l.obeysSostenuto : !l.obeysFreeze) return;
+    if (!down) held_ &= ~p; else if (p == SustainPedal || !let_) held_ |= p; // only the sustain pedal catches a voice in its release
+    frozen_ = held_ & FreezePedal; settle();
+}
+void VoiceControl::settle() { let_ = !key_ && !held_ && !layer_->ignoresRelease && !start_.rings; }
+void VoiceControl::moveTo(int key, int velocity, double keysPerTick) { note_ = key; key_ = true; settle(); target_ = key; if (velocity) velocity_ = velocity; if (keysPerTick > 0) glideStep_ = keysPerTick; else glide_ = key; }
+bool VoiceControl::stay(int which) { auto all = *this; for (int i = 0; i < 3; ++i) if (which >> i & 1 && !env_[i].stay()) { *this = all; return false; } return true; }
+// The odd steps begin a tick. On it, the K2000 finds the new values. It sends the rate between the last two at once and the new one
+// 10 ms later; the level comes one step after the rate.
+VoiceControl::Step VoiceControl::next(const Channel& c) {
+    if (ended_ >= 0) return { CodeOff, rateNow_, ++ended_ >= 2 };
+    if (step_++ & 1) {
+        int level = now_; auto& l = *layer_;
+        if (let_ && !fallen_ && (!l.throughAttack || env_[0].attacked()) && (!l.untilDecay || env_[0].decays())) { fallen_ = true; since_ = 0; for (auto& e : env_) e.release(); }
+        else if (!let_ && fallen_) { fallen_ = false; since_ = -1; for (auto& e : env_) e.hold(); }
+        bool ends = fallen_ && (since_ > 0 || !start_.own ? env_[0].ends(speeds_) : !start_.own->releases()); if (ends) { ended_ = 0; return { CodeOff, rateNow_, false }; }
+        was_ = now_; rateWas_ = rateNow_; tick(c); now_ = code(); rateNow_ = pitch(); return { level, (rateWas_ + rateNow_) >> 1, false };
+    }
+    return { (was_ + now_) >> 1, rateNow_, false };
+}
+}

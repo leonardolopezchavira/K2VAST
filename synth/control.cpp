@@ -28,88 +28,71 @@ namespace {
 /** Down, and for small steps up, the K2000 goes in a straight line in dB. For more than 6 dB up, the straight line is in the
     amplitude: in thousandths of the level at the end, from a start that is rounded down to half a dB. Its way back to dB has a
     small error, which is here too; the first steps of an attack are up to half a dB louder than without it */
-double between(double from, double to, int n, int of) {
-    if (n >= of) return to;
-    double x = double(n) / of; if (to - from <= 1200) return from + (to - from) * x;
+double between(double from, double to, double n, int of) {
+    if (n >= of - 1e-6) return to;
+    double x = n / of; if (to - from <= 1200) return from + (to - from) * x;
     double low = from - to < -15000 ? 0 : 1000 * std::pow(10., (std::ceil((from - to) / 100) - 1) / 40), at = std::ceil(low + (1000 - low) * x - 1e-6);
     return to + std::max(-9600., 4000 * std::log10((at + std::floor(at / 44.6) + 2) / 1024));
 }
 }
 // Attack 1 to 3 and the decay: a segment without time is left out. Only the first one gives its level to the start, and the last
 // one the level that stays
-void Envelope::start(const EnvelopeSettings& e) {
-    *this = {}; own_ = &e; loops_ = e.repeats; auto& p = e.points; bool rises = p[0].ticks; begin_ = level_ = rises ? Silence : p[0].level; int first = e.loopTo - 1;
-    for (int i = 0; i < 4; ++i) { if (i == first) { loop_ = parts_; jumps_ = !p[size_t(i)].ticks; } if (p[size_t(i)].ticks || i == 3) part_[size_t(parts_++)] = p[size_t(i)]; }
+void Envelope::start(const EnvelopeSettings& e, bool straight) {
+    *this = {}; own_ = &e; straight_ = straight; loops_ = e.repeats; auto& p = e.points; bool rises = p[0].ticks; begin_ = level_ = !rises ? p[0].level : straight ? 0 : Silence; int first = e.loopTo - 1;
+    for (int i = 0; i < 4; ++i) { if (i == first) { loop_ = parts_; jumps_ = !p[size_t(i)].ticks; } if (p[size_t(i)].ticks || i == 3) { kind_[size_t(parts_)] = i; part_[size_t(parts_++)] = p[size_t(i)]; } }
     if (loop_ == 0 && rises) silent_ = true;
-    go(0, part_[0].level, part_[0].ticks);
+    first_ = true; from_ = to_ = level_; point_ = 0;
 }
-void Envelope::go(int point, double to, int ticks) { point_ = point; from_ = level_; to_ = to; ticks_ = ticks; tick_ = 0; if (!ticks) level_ = to; }
+// kind: the number of the segment, 0 to 6
+void Envelope::go(int point, double to, int ticks, int kind) { point_ = point; from_ = level_; to_ = to; ticks_ = ticks; tick_ = 0; speed_ = (straight_ ? before_ : speeds_)[kind < 3 ? 0 : kind == 3 ? 1 : 2]; extra_ = speed_ == 1 && (straight_ || to - level_ <= 1200) && oneTickLonger(ticks); if (!ticks) level_ = to; }
 double Envelope::before(int part) const { return part ? part_[size_t(part - 1)].level : begin_; }
+bool Envelope::attacked() const { return !own_ || released_ || !own_->points[0].ticks || (!first_ && (point_ > 0 || holds_ || over(tick_))); }
+bool Envelope::decays() const { return !own_ ? natural_->parts[at_].words == 0 : released_ || parts_ == 1 || (!first_ && (loops_ != own_->repeats || back_ || holds_ || point_ == parts_ - 1 || (point_ == parts_ - 2 && over(tick_)))); }
 // after a segment: which one is next
 void Envelope::nextOwn() {
     auto& p = own_->points;
-    if (released_) { while (point_ < 7 && !p[size_t(point_)].ticks) ++point_; if (point_ == 7) { done_ = true; return; } int n = point_; go(n + 1, base_ + (n == 6 ? -20000 : p[size_t(n)].level), p[size_t(n)].ticks); return; }
-    auto again = [&] { back_ = false; go(loop_, part_[size_t(loop_)].level, part_[size_t(loop_)].ticks); };
+    if (released_) { while (point_ < 7 && !p[size_t(point_)].ticks) ++point_; if (point_ == 7) { done_ = true; return; } int n = point_; go(n + 1, straight_ ? base_ + p[size_t(n)].level : base_ + (n == 6 ? -20000 : p[size_t(n)].level), p[size_t(n)].ticks, n); return; }
+    auto again = [&] { back_ = false; toPart(loop_); };
     if (back_) { // it is at the level before point_
-        if (point_ > loop_ && !(silent_ && point_ == 1)) { go(point_ - 1, before(point_ - 1), part_[size_t(point_ - 1)].ticks); return; }
-        if (silent_) { if (point_) { go(0, level_, 1); return; } level_ = Silence; }
+        if (point_ > loop_ && !(silent_ && point_ == 1)) { go(point_ - 1, before(point_ - 1), part_[size_t(point_ - 1)].ticks, kind_[size_t(point_ - 1)]); return; }
+        if (silent_) { if (point_) { go(0, level_, 1, 0); return; } level_ = straight_ ? 0 : Silence; }
         again(); return;
     }
-    if (point_ + 1 < parts_) { ++point_; go(point_, part_[size_t(point_)].level, part_[size_t(point_)].ticks); return; }
+    if (point_ + 1 < parts_) { toPart(point_ + 1); return; }
     if (loop_ < 0 || (own_->repeats && !loops_)) { holds_ = true; return; }
     if (own_->repeats) --loops_;
-    if (own_->bothWays) { back_ = true; int last = parts_ - 1; go(last, silent_ && !last ? level_ : before(last), part_[size_t(last)].ticks); }
-    else if (jumps_) { back_ = true; point_ = loop_; go(loop_, before(loop_), 1); from_ = to_; }
+    if (own_->bothWays) { back_ = true; int last = parts_ - 1; go(last, silent_ && !last ? level_ : before(last), part_[size_t(last)].ticks, kind_[size_t(last)]); }
+    else if (jumps_) { back_ = true; go(loop_, before(loop_), 1, 0); from_ = to_; }
     else again();
 }
-void Envelope::start(const NaturalEnvelope& e, double rate) { *this = {}; natural_ = &e; words_ = rate * TickSeconds * 48000; end_ = e.parts.empty() ? 0 : e.parts[0].words; }
-void Envelope::next() {
-    if (done_) return;
-    if (natural_) { nextNatural(); return; }
+void Envelope::start(const NaturalEnvelope& e) { *this = {}; natural_ = &e; end_ = e.parts.empty() ? 0 : e.parts[0].words; }
+void Envelope::next(const EnvelopeSpeeds& speeds, double rate) {
+    speeds_ = speeds; words_ = rate * TickSeconds * 48000; if (done_) return;
+    if (natural_) { if (!holds_) nextNatural(); return; }
+    struct Keep { Envelope& e; const EnvelopeSpeeds& s; ~Keep() { e.before_ = s; } } keep{ *this, speeds };
+    if (std::exchange(first_, false) && !released_ && !holds_) toPart(0);
     int waits = std::exchange(waits_, 0); if (waits == 2 || (holds_ && !released_)) return;
     if (waits == 3 && !released_) { nextOwn(); return; }
-    for (int guard = 0; guard < 16 && !done_ && !holds_ && tick_ >= ticks_; ++guard) nextOwn(); // a loop without any time stands still
-    if (done_ || holds_ || tick_ >= ticks_) return;
-    level_ = between(from_, to_, ++tick_, ticks_);
+    for (int guard = 0; guard < 16 && !done_ && !holds_ && over(tick_); ++guard) nextOwn(); // a loop without any time stands still
+    if (done_ || holds_ || over(tick_)) return;
+    tick_ += speed_; level_ = straight_ ? from_ + (to_ - from_) * std::min(1., tick_ / ticks_) : between(from_, to_, tick_, ticks_);
     if (cuts(tick_)) { if (waits) waits_ = 3; else nextOwn(); } // the level that stays comes at once
 }
 // A tick belongs to the part where it ends. After the key is up, the sound falls by the part and by the release together. When
-// that part is over, or has no time, it stands still for one tick and then falls by the release only
+// that part is over, or has no time, it stands still for one tick and then falls by the release only. The speeds change only the
+// part that stays, and the release
 void Envelope::nextNatural() {
     auto& p = natural_->parts; if (done_ || at_ >= p.size()) return;
-    double step = 0, release = p.back().slope; size_t was = at_; place_ += words_;
+    double step = 0, release = p.back().slope * speeds_[2]; size_t was = at_; place_ += words_;
     if (falls_) step = release;
     else {
         while (p[at_].words && place_ >= end_ && at_ + 1 < p.size()) end_ += p[++at_].words;
         if (released_ && (at_ != was || !p[at_].words)) falls_ = true;
-        else step = p[at_].words ? p[at_].slope * words_ / 1920 + (released_ ? release : 0) : p[at_].slope;
+        else step = p[at_].words ? p[at_].slope * words_ / 1920 + (released_ ? release : 0) : p[at_].slope * speeds_[1];
     }
     level_ += step; done_ = level_ + step <= -18950;
 }
-bool Envelope::over(int ticks) const {
-    if (natural_) return done_;
-    int n = 0; for (size_t i = 4; i < 7; ++i) n += own_->points[i].ticks; return ticks >= 0 && ticks >= n + longer_; // one tick before the last level
-}
-void Envelope::release() {
-    if (released_) return;
-    released_ = true; holds_ = false;
-    if (own_) { base_ = level_; point_ = 4; tick_ = ticks_ = 0; back_ = false; }
-}
-
-// ---------------------------------------------------------------- a voice
-void VoiceControl::start(const EnvelopeSettings* own, const NaturalEnvelope* natural, double rate, double offset) {
-    *this = {}; own_ = own; offset_ = offset; if (own) env_.start(*own); else env_.start(*natural, rate); now_ = was_ = code();
-}
-// On each tick the K2000 finds the next level. It sends the one between the last two, and 10 ms later the new one.
-VoiceControl::Step VoiceControl::next() {
-    if (ended_ >= 0) return { CodeOff, ++ended_ >= 2 };
-    if (step_++ & 1) {
-        if (released_ && since_ < 0) { since_ = 0; env_.release(); }
-        if (env_.over(since_)) { ended_ = 0; return { CodeOff, false }; }
-        return { now_, false };
-    }
-    was_ = now_; if (since_ >= 0) ++since_;
-    if (since_ != 1 || !own_) env_.next(); // the first tick after the key is up stands still
-    now_ = code(); return { (was_ + now_) >> 1, false };
-}
+bool Envelope::ends(const EnvelopeSpeeds& speeds) const { if (natural_) return done_; auto x = *this; x.next(speeds); if (!x.done_ && x.over(x.tick_)) x.nextOwn(); return x.done_; }
+void Envelope::release() { if (released_) return; released_ = true; holds_ = false; if (own_) { base_ = level_; point_ = 4; ticks_ = extra_ = 0; tick_ = 0; back_ = false; } }
+void Envelope::hold() { released_ = false; holds_ = true; falls_ = false; }
 }
