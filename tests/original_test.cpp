@@ -1,13 +1,13 @@
 // Compares the new engine (synth/) with the original system: the control values, and the sound. It needs your own ROM files.
-// original_test <folder of the ROMs> <cache folder> [part of parts] [--write file]
-// With --write, it stores what the original does for the random programs, for synth_test. They have a sound that the test makes.
+// original_test <folder of the ROMs> <cache folder> [part of parts] [--write folder]
+// With --write, it stores what the original does with the programs and the short pieces that have a sound of the test, for synth_test.
 #include <complex>
 #include <fstream>
 #include "library/library.h"
 #include "player/chip_log.h"
 #include "player/host.h"
 #include "synth/synth.h"
-#include "synth_cases.h"
+#include "synth_scenes.h"
 #include "test.h"
 using namespace kv; using player::ChipWrite;
 namespace {
@@ -17,7 +17,7 @@ void render(player::SoundEngine& e, double seconds, Take* to) {
     float b[2][48]; float* o[10] = { b[0], b[1] };
     for (int n = int(std::lround(seconds * 1000)); n > 0; --n) { e.render(o, 48); if (to) for (int s = 0; s < 2; ++s) to->side[s].insert(to->side[s].end(), b[s], b[s] + 48); }
 }
-void midi(player::SoundEngine& e, int a, int b, int c) { uint8_t m[] = { uint8_t(a), uint8_t(b), uint8_t(c) }; e.midi(m, 3); }
+void midi(player::SoundEngine& e, int a, int b, int c) { uint8_t m[] = { uint8_t(a), uint8_t(b), uint8_t(c) }; e.midi(m, (a & 0xf0) == 0xd0 ? 2 : 3); }
 
 /** the voices of one note, from what the original wrote to its chips */
 cases::Voices voicesOf(const std::vector<ChipWrite>& log, uint64_t keyUp) {
@@ -27,10 +27,32 @@ cases::Voices voicesOf(const std::vector<ChipWrite>& log, uint64_t keyUp) {
         uint32_t chip = w.address >> 16, a = w.address & 0xffff; if (w.address == ChipWrite::Effects || a >= 24 * 32) continue;
         now[w.address] = w.value; int n = int(a / 32), at = int(a & 31); auto word = [&](int voice, int reg) { uint32_t b = ChipWrite::Samples + uint32_t(voice * 32 + reg); return now[b] << 16 | now[b + 2]; };
         if (chip == ChipWrite::Samples >> 16 && at == 0x16 && (w.value & 1) && !on[n]) for (int k = n; k <= n + (w.value & 0x20 ? 1 : 0); ++k) { // a stereo layer starts two voices with one write
-            auto& x = v[k]; uint32_t d = ChipWrite::Dsp2 + uint32_t(k * 32); on[k] = true; x.length = word(k, 4) - word(k, 0); x.loop = word(k, 4) - word(k, 8); x.mode = w.value >> 1 & 3; x.out = now[d + 0x16]; x.first = level(now[d + 0x12]); x.rate = now[ChipWrite::Samples + uint32_t(k * 32 + 0x12)]; x.levels = { level(now[d + 0x10]) }; if (!word(k, 4)) v.erase(k); }
+            auto& x = v[k]; uint32_t d = ChipWrite::Dsp2 + uint32_t(k * 32); on[k] = true; x.length = word(k, 4) - word(k, 0); x.loop = word(k, 4) - word(k, 8); x.mode = w.value >> 1 & 3; x.out = now[d + 0x16]; x.first = level(now[d + 0x12]); x.rate = now[ChipWrite::Samples + uint32_t(k * 32 + 0x12)]; x.rates = { x.rate }; x.levels = { level(now[d + 0x10]) }; if (!word(k, 4)) v.erase(k); }
+        else if (chip == ChipWrite::Samples >> 16 && at == 0x12 && on[n] && v.count(n)) { if (v[n].levels.back() != synth::CodeOff) v[n].rates.push_back(w.value); }
         else if (chip == ChipWrite::Dsp2 >> 16 && at == 0x10 && on[n] && v.count(n)) { auto& x = v[n]; if (w.clock > keyUp && x.up == 1 << 20) x.up = int(x.levels.size()) - 1; if (x.levels.back() != synth::CodeOff) x.levels.push_back(level(w.value)); }
     }
     cases::Voices out; for (auto& [_, x] : v) out.push_back(x); return out;
+}
+/** what the original does with a short piece of music */
+scenes::Tracks tracksOf(player::SoundEngine& original, std::vector<ChipWrite>& log, const scenes::Scene& s) {
+    scenes::perform(original, s, [&](int ms) { render(original, .001 * ms, nullptr); }, [&] { log.clear(); }); scenes::Tracks o; std::map<uint32_t, int> now; std::map<int, size_t> on; auto level = [](int code) { return code >= 0x4000 ? code - 0x10000 : code; };
+    for (auto& w : log) {
+        uint32_t chip = w.address >> 16, a = w.address & 0xffff; if (w.address == ChipWrite::Effects || a >= 24 * 32) continue;
+        double t = double(w.clock - log[0].clock) / 16000; int n = int(a / 32), at = int(a & 31); now[w.address] = w.value; auto end = [&](int k) { if (on.count(k)) { o[on[k]].end = std::min(o[on[k]].end, t); on.erase(k); } }; auto rate = [&](int k) { return now[ChipWrite::Samples + 0x12 + uint32_t(k) * 32]; };
+        if (chip == ChipWrite::Samples >> 16 && at == 0x16) for (int k = n; k <= n + (w.value & 0x20 ? 1 : 0); ++k) { end(k); if (w.value & 1) { on[k] = o.size(); o.push_back({ t, double(s.length), { t }, { rate(k) }, { level(now[ChipWrite::Dsp2 + 0x12 + uint32_t(k) * 32]) } }); } }
+        else if (on.count(n) && chip == ChipWrite::Dsp2 >> 16 && at == 0x10) { int l = level(w.value); if (l == synth::CodeOff) { end(n); continue; } auto& x = o[on[n]]; x.times.push_back(t); x.rates.push_back(rate(n)); x.levels.push_back(l); }
+    }
+    render(original, .4, nullptr); return o;
+}
+/** one note, with its controllers. All voices have played something without sources before it, because a new voice begins with what the last one left */
+cases::Voices noteOf(player::SoundEngine& original, std::vector<ChipWrite>& log, const cases::Case& x) {
+    for (int k : { 1, 74, 64 }) midi(original, 0xb0, k, 0);
+    midi(original, 0xd0, 0, 0); midi(original, 0xe0, 0, 64); auto rest = cases::rest(); original.load(rest.program, rest.bank); render(original, .02, nullptr);
+    for (int k = 0; k < 24; ++k) midi(original, 0x90, 40 + k, 1);
+    render(original, .12, nullptr); for (int k = 0; k < 24; ++k) midi(original, 0x80, 40 + k, 1); render(original, .1, nullptr);
+    original.load(x.program, x.bank); render(original, .25, nullptr); log.clear(); midi(original, 0x90, x.key, x.velocity);
+    for (int t = 0; t < int(std::lround(x.held * 1000)); t += 10) { for (auto& e : x.events) if (e.ms == t) { if (e.controller == 128) midi(original, 0xe0, e.value, e.value); else if (e.controller == 129) midi(original, 0xd0, e.value, 0); else midi(original, 0xb0, e.controller, e.value); } render(original, .01, nullptr); }
+    uint64_t up = log.empty() ? 0 : log.back().clock; midi(original, 0x80, x.key, 64); render(original, x.after, nullptr); auto o = voicesOf(log, up); midi(original, 0xb0, 120, 0); render(original, .1, nullptr); return o;
 }
 
 struct Difference { double third = 0 /* dB, in the worst third of an octave */, rest = 0 /* dB: what is left when one is taken from the other */; };
@@ -52,7 +74,7 @@ Difference difference(const Take& original, const Take& mine, size_t n) {
 }
 }
 int main(int c, char** v) {
-    if (c < 3) { printf("original_test <folder of the ROMs> <cache folder> [part of parts] [--write file]\n"); return 2; }
+    if (c < 3) { printf("original_test <folder of the ROMs> <cache folder> [part of parts] [--write folder]\n"); return 2; }
     int part = 0, parts = 1; std::string write; for (int i = 3; i < c; ++i) if (std::string(v[i]) == "--write" && i + 1 < c) write = v[++i]; else if (i + 2 < c && std::string(v[i + 1]) == "of") { part = std::stoi(v[i]) - 1; parts = std::stoi(v[i + 2]); i += 2; }
     auto roms = player::findRoms(v[1]); auto versions = roms.versions(); if (std::count(versions.begin(), versions.end(), "3.87C-6.0")) roms.use("3.87C-6.0");
     auto cache = std::filesystem::path(v[2]) / ("factory-" + roms.version() + ".nv"); Bytes memory; if (std::filesystem::exists(cache)) memory = library::readFileBytes(cache); else { memory = player::factoryMemory(roms); std::filesystem::create_directories(v[2]); library::writeFileBytes(cache, memory); }
@@ -70,12 +92,13 @@ int main(int c, char** v) {
     }
     for (int i = 0; i < 80; ++i) all.push_back(cases::random(i));
 
-    cases::Result r; double third = 0; int sounds = 0, close = 0, bad = 0; std::ofstream out; if (!write.empty()) out.open(write); size_t shown = 0;
+    cases::Result r; double third = 0; int sounds = 0, close = 0, bad = 0; std::ofstream out; std::ofstream controls, pieces; if (!write.empty()) { out.open(write + "/synth_voices.txt"); controls.open(write + "/synth_controls.txt"); pieces.open(write + "/synth_scenes.txt"); } size_t shown = 0;
     for (size_t i = 0; i < all.size(); ++i) if (int(i) % parts == part) {
         auto& x = all[i]; auto a = original->load(x.program, x.bank), b = mine->load(x.program, x.bank); for (auto& t : a.problems) printf("the original: %s\n", t.c_str()); for (auto& t : b.problems) printf("the new one: %s\n", t.c_str());
         std::vector<std::string> problems; auto patch = synth::makePatch(*x.program, x.bank, factory, rom, problems); render(*original, .3, nullptr); log.clear(); Take one, two;
         midi(*original, 0x90, x.key, x.velocity); render(*original, x.held, &one); uint64_t up = log.empty() ? 0 : log.back().clock; midi(*original, 0x80, x.key, 64); render(*original, x.after, &one); auto voices = voicesOf(log, up);
-        if (out) out << text(voices) << '\n'; int longer = r.longer; compare(*patch, x, voices, r); for (; shown < r.wrong.size(); ++shown) printf("  %s\n", r.wrong[shown].c_str());
+        if (out) out << text(voices) << '\n';
+        int longer = r.longer; compare(*patch, x, voices, r); for (; shown < r.wrong.size(); ++shown) printf("  %s\n", r.wrong[shown].c_str());
         if (write.empty() && !voices.empty()) {
             double held = r.keyUp > 9999 ? x.held : .01 * r.keyUp + .005; midi(*mine, 0x90, x.key, x.velocity); render(*mine, held, &two); midi(*mine, 0x80, x.key, 64); render(*mine, x.held + x.after - held, &two); // the original sees it with the next tick
             // The tests of the control values see when the original stops a voice, which is up to 20 ms later each time. So of the random programs,
@@ -84,8 +107,15 @@ int main(int c, char** v) {
             // A segment that is longer in the original, and a sound that is 80 dB down, say nothing about the sound part; and when the difference for a random program is 30 dB below the sound, only its quiet edges are not the same
             bool counts = longer == r.longer && peak > 1e-4f && (!random || d.rest > -30), good = !counts || d.third <= (random ? .6 : .5); if (counts) third = std::max(third, d.third); bad += !good;
             if (!good) printf("  %s, key %d: %.2f dB in one third of an octave, %.1f dB left\n", x.name.c_str(), x.key, d.third, d.rest); }
-        for (auto* e : { original.get(), mine.get() }) midi(*e, 0xb0, 120, 0); render(*original, .2, nullptr); render(*mine, 1, nullptr); // until the filter that removes the direct current is quiet too
+        for (auto* e : { original.get(), mine.get() }) midi(*e, 0xb0, 120, 0);
+        render(*original, .2, nullptr); render(*mine, 1, nullptr); // until the filter that removes the direct current is quiet too
     }
+    int differs = 0, programs = 0; for (int i = 0; i < cases::Controlled; ++i) if (i % parts == part) { // programs with all kinds of sources
+        auto x = cases::controlled(i); auto voices = noteOf(*original, log, x); if (controls.is_open()) controls << text(voices) << '\n'; std::vector<std::string> problems; auto patch = synth::makePatch(*x.program, x.bank, factory, rom, problems); cases::Result one; compare(*patch, x, voices, one); ++programs; differs += !one.wrong.empty(); for (auto& w : one.wrong) printf("  %s\n", w.c_str()); }
+    printf("%d programs with sources; %d of them differ\n", programs, differs); ok("the sources are those of the original", differs * 100 <= programs * (parts > 1 ? 2 : 1) * cases::MayDiffer) /* a part has few of them */;
+    { scenes::Mine mine; auto list = scenes::chosen(); int wrong = 0, count = 0; for (size_t i = 0; i < list.size(); ++i) if (int(i) % parts == part) { ++count;
+        auto& s = list[i]; auto a = tracksOf(*original, log, s), b = mine.play(s); scenes::align(a, b, s.length); if (pieces.is_open()) pieces << text(scenes::third(a)) << '\n'; if (auto why = compare(s, a, b); !why.empty()) { ++wrong; printf("  %s: %s\n", s.name.c_str(), why.c_str()); } }
+      printf("%d short pieces\n", count); same("layers, pedals and mono mode are those of the original", wrong, 0); }
     printf("%d voices, %d steps; the largest difference of a level is %.3f dB; %d segments are 20 ms longer in the original\n", r.voices, r.steps, r.worst / 200, r.longer);
     ok("the control values are those of the original", r.wrong.empty()); if (write.empty()) { printf("%d notes; at most %.2f dB in a third of an octave; for %d of them, the difference is more than 40 dB below the sound\n", sounds, third, close); ok("the sound is that of the original", bad == 0); }
     return failures != 0;

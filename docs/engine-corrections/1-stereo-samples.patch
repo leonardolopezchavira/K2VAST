@@ -1,0 +1,17 @@
+diff --git a/calvin/calvin.cpp b/calvin/calvin.cpp
+index 56686c7..2150712 100644
+--- a/calvin/calvin.cpp
++++ b/calvin/calvin.cpp
+@@ -68,6 +68,12 @@ void Calvin::write(uint32_t offset, uint16_t value) {
+         const bool run = value & 1;
+         if (run && !v.running) begin(v, &words_[offset >> 5 << 4]);
+         v.running = run;
++        // Bit 5 starts the next voice at the same time: the right side of a stereo layer. The OS gives that voice all its
++        // numbers, but no run bit of its own, and stops it by itself.
++        if (const uint32_t next = (offset >> 5) + 1; run && value & 0x20 && next < kVoices && !voices_[next].running) {
++            begin(voices_[next], &words_[next << 4]);
++            voices_[next].running = true;
++        }
+     }
+ }
+ 

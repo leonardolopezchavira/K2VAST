@@ -3,6 +3,8 @@
 ## Not released yet
 
 - Stereo samples play on both sides. Until now, only the left side was there.
+- Portamento is in tune. A glide that reached another key range of the keymap played a wrong extra note, for example in the lead sounds. Checked with a recording of a real K2000.
+- The top of the treble is that of a K2000. The filter between the points of a sample was a guess; now it has the response measured on a real one. Noise and bright samples are a little softer at the very top, other sounds are almost the same.
 
 ## 0.2.0
 
