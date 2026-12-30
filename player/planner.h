@@ -3,6 +3,7 @@
 // objects of different files never collide.
 #pragma once
 #include <unordered_map>
+#include "core/audition.h"
 #include "core/krz.h"
 
 namespace kv::player {
@@ -23,8 +24,7 @@ struct Plan {
 
 /** what an object uses: only what it plays, not each number in it */
 std::vector<int> uses(const Object&);
-/** a program that plays a keymap, sample or effect by itself, so that the user can hear it. Programs and setups come back unchanged. */
-ObjectPtr audition(const ObjectPtr&, Objects& bank);
+using kv::audition;
 
 class Planner {
 public:

@@ -1,5 +1,6 @@
-// The switch between the original system and the new engine, and the ROM files that each of them needs. No ROM files are used.
+// The stereo voices of the sample chip, the switch between the original system and the new engine, and the ROM files that each of them needs. No ROM files are used.
 #include <cstdlib>
+#include "calvin/calvin.h"
 #include "objects.h"
 #include "player/chip_log.h"
 #include "player/host.h"
@@ -13,6 +14,11 @@ int main() {
     { ::unsetenv("K2VAST_ENGINE"); player::Host h(dir / "cache"); h.setRoms(dir / "none"); h.wait(5000); auto s = h.status(); ok("the original system asks for its files", s.state == St::NoRoms && s.text.find("Sound ROM 1") != std::string::npos); }
     ::setenv("K2VAST_ENGINE", "new", 1); ok("the switch", player::engineKind() == player::EngineKind::New);
     { player::Host h(dir / "cache"); h.setRoms(dir / "none"); h.wait(5000); same("the new engine starts", h.status().text, "Ready"); auto b = bank({ sine(200, 440), keys(200, 200), program(200, 200) }); h.play(b.at(makeHash(200, Program_)), b); h.wait(5000);
-      auto s = h.status(); ok("it says that it does not play yet", s.state == St::Failed && s.problems.size() == 1); float x[64]; std::fill(x, x + 64, 1.f); float* out[10] = { x }; h.render(out, 64); ok("and gives silence", std::all_of(x, x + 64, [](float v) { return v == 0; })); player::Screen sc; ok("it has no display", !h.screen(sc)); }
+      auto s = h.status(); ok("it takes a program", s.state == St::Ready && s.problems.empty(), s.text); uint8_t on[] = { 0x90, 60, 100 }; h.midi(on, 3); float x[4800], y[4800]; float* out[10] = { x, y }; h.render(out, 4800); ok("and plays it", std::any_of(x, x + 4800, [](float v) { return std::abs(v) > .001f; })); player::Screen sc; ok("it has no display", !h.screen(sc)); }
+    { // The K2000 starts both voices of a stereo layer with one write to its sample chip: bit 5 stands for the next voice
+      std::vector<int16_t> ram(4000, 8000); k2::Calvin chip({}, ram.data(), ram.size()); int32_t v[k2::Calvin::kVoices];
+      for (uint32_t n : { 0u, 1u }) { uint32_t at = n * 32; chip.write(at, 0x200); chip.write(at + 4, 0x200); chip.write(at + 6, 3999); chip.write(at + 8, 0x200); chip.write(at + 0x12, 0x8000); }
+      chip.write(0x36, 0); chip.write(0x16, 0x21); chip.sample(v); ok("both sides of a stereo layer", v[0] > 0 && v[1] == v[0] && v[2] == 0); chip.write(0x36, 0); chip.sample(v); ok("each side stops by itself", v[0] > 0 && v[1] == 0);
+      chip.write(0x16, 0); chip.write(0x16, 0x01); chip.sample(v); ok("a mono layer starts one voice", v[0] > 0 && v[1] == 0); }
     printf("%d failures\n", failures); return failures != 0;
 }

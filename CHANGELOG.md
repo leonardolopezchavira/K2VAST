@@ -1,5 +1,9 @@
 # Changes
 
+## Not released yet
+
+- Stereo samples play on both sides. Until now, only the left side was there.
+
 ## 0.2.0
 
 K2VAST has a light look now, and it is easier to read. Your sounds, your library and the projects of your DAW stay as they are.

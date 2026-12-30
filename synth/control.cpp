@@ -1,0 +1,115 @@
+#include "control.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <utility>
+
+namespace kv::synth {
+int levelCode(double units) {
+    double x = std::clamp(units, LevelMin, LevelMax) / 1200, octave = std::floor(x);
+    return int(octave) * 2048 + std::min(2047, int((std::exp2(x - octave) - 1) * 2048 + 1e-6));
+}
+float gainOf(int32_t c) { // a float has the same form: whole octaves above 23 bits that go on in a straight line
+    int32_t bits = c + (127 << 23); float f; if (bits < 0) return 0; std::memcpy(&f, &bits, 4); return f;
+}
+double levelUnits(int c) { return std::max(LevelMin, 1200 * std::log2(double(gainOf(std::max(c, -32768) * 4096)))); }
+double sideUnits(int pan) { static constexpr double units[] = { -600, -252, -58, -15, -4, -2, -1, 0 }; return units[std::min(std::abs(pan), 7)]; }
+int rateCode(int cents) { return int(std::lround(32768 * std::exp2(std::clamp(cents, -13200, 1199) / 1200.))); }
+
+double percentUnits(int p) {
+    struct Point { int percent; double units; };
+    static constexpr Point points[] = { { 0, -20000 }, { 1, -18000 }, { 5, -10000 }, { 10, -8000 }, { 20, -6000 }, { 70, -2000 }, { 100, 0 }, { 250, 10000 } };
+    for (size_t i = 1; i < std::size(points); ++i) if (p <= points[i].percent) { auto &a = points[i - 1], &b = points[i]; return a.units + (b.units - a.units) * (std::max(p, 0) - a.percent) / (b.percent - a.percent); }
+    return points[7].units;
+}
+
+// ---------------------------------------------------------------- the envelopes
+namespace {
+/** Down, and for small steps up, the K2000 goes in a straight line in dB. For more than 6 dB up, the straight line is in the
+    amplitude: in thousandths of the level at the end, from a start that is rounded down to half a dB. Its way back to dB has a
+    small error, which is here too; the first steps of an attack are up to half a dB louder than without it */
+double between(double from, double to, int n, int of) {
+    if (n >= of) return to;
+    double x = double(n) / of; if (to - from <= 1200) return from + (to - from) * x;
+    double low = from - to < -15000 ? 0 : 1000 * std::pow(10., (std::ceil((from - to) / 100) - 1) / 40), at = std::ceil(low + (1000 - low) * x - 1e-6);
+    return to + std::max(-9600., 4000 * std::log10((at + std::floor(at / 44.6) + 2) / 1024));
+}
+}
+// Attack 1 to 3 and the decay: a segment without time is left out. Only the first one gives its level to the start, and the last
+// one the level that stays
+void Envelope::start(const EnvelopeSettings& e) {
+    *this = {}; own_ = &e; loops_ = e.repeats; auto& p = e.points; bool rises = p[0].ticks; begin_ = level_ = rises ? Silence : p[0].level; int first = e.loopTo - 1;
+    for (int i = 0; i < 4; ++i) { if (i == first) { loop_ = parts_; jumps_ = !p[size_t(i)].ticks; } if (p[size_t(i)].ticks || i == 3) part_[size_t(parts_++)] = p[size_t(i)]; }
+    if (loop_ == 0 && rises) silent_ = true;
+    go(0, part_[0].level, part_[0].ticks);
+}
+void Envelope::go(int point, double to, int ticks) { point_ = point; from_ = level_; to_ = to; ticks_ = ticks; tick_ = 0; if (!ticks) level_ = to; }
+double Envelope::before(int part) const { return part ? part_[size_t(part - 1)].level : begin_; }
+// after a segment: which one is next
+void Envelope::nextOwn() {
+    auto& p = own_->points;
+    if (released_) { while (point_ < 7 && !p[size_t(point_)].ticks) ++point_; if (point_ == 7) { done_ = true; return; } int n = point_; go(n + 1, base_ + (n == 6 ? -20000 : p[size_t(n)].level), p[size_t(n)].ticks); return; }
+    auto again = [&] { back_ = false; go(loop_, part_[size_t(loop_)].level, part_[size_t(loop_)].ticks); };
+    if (back_) { // it is at the level before point_
+        if (point_ > loop_ && !(silent_ && point_ == 1)) { go(point_ - 1, before(point_ - 1), part_[size_t(point_ - 1)].ticks); return; }
+        if (silent_) { if (point_) { go(0, level_, 1); return; } level_ = Silence; }
+        again(); return;
+    }
+    if (point_ + 1 < parts_) { ++point_; go(point_, part_[size_t(point_)].level, part_[size_t(point_)].ticks); return; }
+    if (loop_ < 0 || (own_->repeats && !loops_)) { holds_ = true; return; }
+    if (own_->repeats) --loops_;
+    if (own_->bothWays) { back_ = true; int last = parts_ - 1; go(last, silent_ && !last ? level_ : before(last), part_[size_t(last)].ticks); }
+    else if (jumps_) { back_ = true; point_ = loop_; go(loop_, before(loop_), 1); from_ = to_; }
+    else again();
+}
+void Envelope::start(const NaturalEnvelope& e, double rate) { *this = {}; natural_ = &e; words_ = rate * TickSeconds * 48000; end_ = e.parts.empty() ? 0 : e.parts[0].words; }
+void Envelope::next() {
+    if (done_) return;
+    if (natural_) { nextNatural(); return; }
+    int waits = std::exchange(waits_, 0); if (waits == 2 || (holds_ && !released_)) return;
+    if (waits == 3 && !released_) { nextOwn(); return; }
+    for (int guard = 0; guard < 16 && !done_ && !holds_ && tick_ >= ticks_; ++guard) nextOwn(); // a loop without any time stands still
+    if (done_ || holds_ || tick_ >= ticks_) return;
+    level_ = between(from_, to_, ++tick_, ticks_);
+    if (cuts(tick_)) { if (waits) waits_ = 3; else nextOwn(); } // the level that stays comes at once
+}
+// A tick belongs to the part where it ends. After the key is up, the sound falls by the part and by the release together. When
+// that part is over, or has no time, it stands still for one tick and then falls by the release only
+void Envelope::nextNatural() {
+    auto& p = natural_->parts; if (done_ || at_ >= p.size()) return;
+    double step = 0, release = p.back().slope; size_t was = at_; place_ += words_;
+    if (falls_) step = release;
+    else {
+        while (p[at_].words && place_ >= end_ && at_ + 1 < p.size()) end_ += p[++at_].words;
+        if (released_ && (at_ != was || !p[at_].words)) falls_ = true;
+        else step = p[at_].words ? p[at_].slope * words_ / 1920 + (released_ ? release : 0) : p[at_].slope;
+    }
+    level_ += step; done_ = level_ + step <= -18950;
+}
+bool Envelope::over(int ticks) const {
+    if (natural_) return done_;
+    int n = 0; for (size_t i = 4; i < 7; ++i) n += own_->points[i].ticks; return ticks >= 0 && ticks >= n + longer_; // one tick before the last level
+}
+void Envelope::release() {
+    if (released_) return;
+    released_ = true; holds_ = false;
+    if (own_) { base_ = level_; point_ = 4; tick_ = ticks_ = 0; back_ = false; }
+}
+
+// ---------------------------------------------------------------- a voice
+void VoiceControl::start(const EnvelopeSettings* own, const NaturalEnvelope* natural, double rate, double offset) {
+    *this = {}; own_ = own; offset_ = offset; if (own) env_.start(*own); else env_.start(*natural, rate); now_ = was_ = code();
+}
+// On each tick the K2000 finds the next level. It sends the one between the last two, and 10 ms later the new one.
+VoiceControl::Step VoiceControl::next() {
+    if (ended_ >= 0) return { CodeOff, ++ended_ >= 2 };
+    if (step_++ & 1) {
+        if (released_ && since_ < 0) { since_ = 0; env_.release(); }
+        if (env_.over(since_)) { ended_ = 0; return { CodeOff, false }; }
+        return { now_, false };
+    }
+    was_ = now_; if (since_ >= 0) ++since_;
+    if (since_ != 1 || !own_) env_.next(); // the first tick after the key is up stands still
+    now_ = code(); return { (was_ + now_) >> 1, false };
+}
+}

@@ -45,7 +45,13 @@ Both synths played the same notes with 1,495 programs and 753 setups of five ROM
 
 ## Stage 2, the new engine
 
-Step 1 of 8, the preparation, is done. The new engine makes no sound yet, and K2VAST plays with the original system as before.
+Steps 1 and 2 of 8, the preparation and the first sound, are done. K2VAST still plays with the original system. The new engine is only for tests: it plays the first layer of a program, without DSP functions, controllers and effects, and says what it leaves out.
+
+- **Sound of step 2:** `synth/` plays samples from the ROMs and your own ones in the four playback modes, with keymaps, loops, alternate start, stereo, the amplitude envelope and the envelope that is stored with each sample. Old notes ring out when you load another sound.
+- **Same control values:** `tests/original_test` plays 146 notes with both engines: piano, organ, 40 notes of factory keymaps, and 80 programs with random settings. Pitch, output and playback mode are the same, and each level is within 0.2 dB (at the soft start of an attack; elsewhere 0.1 dB) every 10 ms. Some envelope segments are 20 ms longer in the original system, from the way it rounds; the new engine takes the time that the program has.
+- **Same sound:** for the piano, the organ and the factory keymaps, each third of an octave is within 0.5 dB. For most notes, the difference is more than 40 dB below the sound.
+- **Load:** with 24 voices, the new engine needs 2 to 4% of a core of the test computer (2.1 GHz Xeon), and the original system about 20% for the same notes.
+- **Tests without ROMs:** `tests/synth_test` compares the new engine with stored values of the original system, for programs with a sound that the test makes.
 
 - **Factory sounds from the files:** `core/setup_rom` reads the programs, setups, keymaps, samples and effects of a setup ROM without starting the original system. For all five versions they are byte for byte the same as the ones that the running system shows. The library now gets them in this way, in less than a second for all versions instead of more than a minute.
 - **Recorder:** `player/chip_log` gives every value that the original system writes to the sound chips and the effects unit, with its time. `tools/chip_log.cpp` writes it to a file.
@@ -58,7 +64,7 @@ Step 1 of 8, the preparation, is done. The new engine makes no sound yet, and K2
 
 - An Apple developer signature.
 - A Windows version.
-- Stage 2, the new engine.
+- Stage 2, the new engine: steps 3 to 8.
 
 ## Limits
 

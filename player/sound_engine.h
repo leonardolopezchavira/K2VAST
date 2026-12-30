@@ -1,5 +1,5 @@
-// The boundary between K2VAST and an engine. The library, the editors and the window use only this file and planner.h's
-// audition(). Stage 2 puts a new engine behind it.
+// The boundary between K2VAST and an engine. The library, the editors and the window use only this file and core/
+// audition.h. Stage 2 puts a new engine behind it.
 #pragma once
 #include <functional>
 #include <memory>

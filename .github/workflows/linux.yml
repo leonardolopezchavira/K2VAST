@@ -13,4 +13,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cmake -B build && cmake --build build --parallel 4
-      - run: for t in planner_test library_test session_test engines_test setup_rom_test; do build/tests/$t; done
+      - run: for t in planner_test library_test session_test engines_test synth_test setup_rom_test; do build/tests/$t; done
