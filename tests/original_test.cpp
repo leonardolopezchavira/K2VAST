@@ -119,7 +119,7 @@ int main(int c, char** v) {
         for (size_t i = 0; i < list.size(); ++i) if (int(i) % parts == part) {
             auto& x = list[i]; if (x.name.find(only) == std::string::npos) continue;
             std::unique_ptr<player::SoundEngine> fresh; Take one, two; Difference d;
-            auto take = [&](player::SoundEngine& e) { Take t; midi(e, 0x90, x.key, 100); render(e, x.held, &t); midi(e, 0x80, x.key, 64); render(e, .1, &t); midi(e, 0xb0, 120, 0); return t; };
+            auto take = [&](player::SoundEngine& e) { Take t; midi(e, 0x90, x.key, 100); if (&e != original.get()) render(e, .001, nullptr); /* the delay of its effect: it must not begin after the original */ render(e, x.held, &t); midi(e, 0x80, x.key, 64); render(e, .1, &t); midi(e, 0xb0, 120, 0); return t; };
             for (bool restart : { false, true }) { // the original is slow to start again, so only if something is not the same: an oscillator or a filter begins with what the last note left in the same place
                 if (restart) player::recordChips(*original, [](const ChipWrite&) {});
                 for (auto& t : original->load(x.program, x.bank).problems) printf("%s\n", t.c_str());
